@@ -12,7 +12,7 @@ The web interface is bilingual: English by default, with a Chinese toggle.
 - **Topic filters**: keyword-based, multi-label classification into Open Models, Benchmarks, Local AI, AI, Hardware, Software & Security, Business, and Science. A single item can belong to more than one category. Includes title/summary search and paginated expansion.
 - **LiveBench LLM leaderboard**: discovers the latest LiveBench release, loads its `table.csv` and `categories.json`, computes an overall score using the official category weights, and displays the top 15 models with overall and per-category scores (Long Agentic, Reasoning, Coding, Browser, Data Analysis, Research, Design). Supports manual refresh, bilingual headers, 30-minute in-memory caching, disk caching, and stale fallback.
 - **Bilingual UI**: top-bar **Chinese / EN** switch; all UI labels, states, logs, errors, dates, and voice names are localized. The choice is stored in local storage. New scripts and voiceover use the current interface language. Chinese mode lists 16 Chinese-capable voices; English mode lists English-only voices first (Emily, Eric, Abby, Andy) plus bilingual voices.
-- **Configurable LLM providers**: script writing works with Alibaba Cloud Bailian (default), OpenAI, OpenRouter, DeepSeek, Anthropic Claude, or any custom OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM, proxies, etc.), selected through environment variables or `.env`. For Bailian, `bl search web --mode mcp` supplies research; for other providers, research is skipped by default or can still use Bailian web search with `WEB_SEARCH_PROVIDER=bailian`.
+- **Configurable LLM providers**: script writing works with OpenAI, OpenRouter, DeepSeek, Anthropic Claude, any custom OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM, proxies, etc.), or Alibaba Cloud Bailian (default), selected through environment variables or `.env`. Research uses `bl search web --mode mcp` when the Bailian provider (or `WEB_SEARCH_PROVIDER=bailian`) is selected; for other providers, research is skipped by default.
 - **Objective script generation**: structured JSON scripts with post title, opening, point/data scenes, ending, caption, hashtags, and publishing tip. Prompts in both languages require an objective, plain, fact-first newsroom style and prohibit internet slang, clickbait, emoji, exclamation stacking, and AI-style filler. A tone checker retries with feedback when violations are detected and falls back to deterministic cleanup.
 - **Duration-aware narration**: narration length per scene is calculated from the target duration, scene count, and fixed pauses so the final video stays near the selected 30 / 45 / 60 second target.
 - **TTS voiceover**: uses `bl speech synthesize` with Bailian voices (default model `qwen-audio-3.1-tts-flash`). Supports voice previews with per-voice/rate/language caching and 0.8x–1.2x speaking speed.
@@ -34,7 +34,7 @@ The web interface is bilingual: English by default, with a Chinese toggle.
 | Requirement | Notes |
 | --- | --- |
 | Node.js >= 22 | Server uses built-in `fetch`, `http`, and `child_process`; no npm runtime dependencies |
-| An LLM provider and API key | Alibaba Cloud Bailian is the default; OpenAI, OpenRouter, DeepSeek, Anthropic Claude, and custom OpenAI-compatible endpoints are also supported |
+| An LLM provider and API key | OpenAI, OpenRouter, DeepSeek, Anthropic Claude, custom OpenAI-compatible endpoints, or Alibaba Cloud Bailian (default) |
 | Alibaba Cloud Bailian CLI `bl` | Required for TTS (voice list, previews, voiceover). Also required for LLM and web research when using the default Bailian provider, and for Bailian web search with other providers |
 | HyperFrames CLI `hyperframes` | Verified with `0.9.86`; manages Chrome for rendering |
 | `ffmpeg` and `ffprobe` | Used to read audio durations, extract covers, and measure video |
@@ -62,15 +62,15 @@ News2Frame is not tied to Bailian for script writing. The active LLM provider is
 
 | Provider | `LLM_PROVIDER` | API key variable | Model variable (example default) | Base URL variable / default |
 | --- | --- | --- | --- | --- |
-| Alibaba Cloud Bailian (default) | `bailian` | `bl auth login` (see below) | `BL_TEXT_MODEL` or `LLM_MODEL` (`qwen3.8-max` via CLI default) | `BL_BASE_URL` / `bl` config |
 | OpenAI | `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o-mini`) | `OPENAI_BASE_URL` / `https://api.openai.com/v1` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` (`openai/gpt-4o-mini`) | `OPENROUTER_BASE_URL` / `https://openrouter.ai/api/v1` |
 | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` (`deepseek-chat`) | `DEEPSEEK_BASE_URL` / `https://api.deepseek.com` |
 | Anthropic Claude | `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-5`) | `ANTHROPIC_BASE_URL` / `https://api.anthropic.com/v1` |
 | Custom OpenAI-compatible API | `custom` | `LLM_API_KEY` | `LLM_MODEL` (required) | `LLM_BASE_URL` (required, e.g. `http://127.0.0.1:11434/v1`) |
+| Alibaba Cloud Bailian (default) | `bailian` | `bl auth login` (see below) | `BL_TEXT_MODEL` or `LLM_MODEL` (`qwen3.8-max` via CLI default) | `BL_BASE_URL` / `bl` config |
 
 - `LLM_MODEL` overrides the model for any provider.
-- Aliases: `claude` → `anthropic`, `dashscope` / `aliyun` / `alibaba` → `bailian`, `openai-compatible` → `custom`.
+- Aliases: `claude` → `anthropic`, `openai-compatible` → `custom`, `dashscope` / `aliyun` / `alibaba` → `bailian`.
 - Model defaults are examples; set the model variable to a current model ID supported by your account.
 - `GET /api/health` returns the active `llm.provider`, `llm.model`, `llm.research`, and configuration errors without exposing keys.
 - Verify provider setup with `curl http://127.0.0.1:8787/api/health`.
@@ -227,7 +227,7 @@ LLM_MODEL=qwen3.8-max npm start
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP port |
 | `HOST` | `127.0.0.1` | Listen address; localhost only by default |
-| `LLM_PROVIDER` | `bailian` | Script-writing provider: `bailian`, `openai`, `openrouter`, `deepseek`, `anthropic`, or `custom` |
+| `LLM_PROVIDER` | `bailian` | Script-writing provider: `openai`, `openrouter`, `deepseek`, `anthropic`, `custom`, or `bailian` |
 | `LLM_MODEL` | provider default | Model override for the active provider |
 | `WEB_SEARCH_PROVIDER` | `bailian` for Bailian, else `none` | `bailian` or `none` |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_BASE_URL` | — / `gpt-4o-mini` / `https://api.openai.com/v1` | OpenAI provider |
@@ -267,7 +267,7 @@ PORT=8790 BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
 ├── server/
 │   ├── index.js            # HTTP server, static files and Range requests, API routes
 │   ├── proc.js             # Child process helper (stdin, timeouts, output capture)
-│   ├── llm.js              # LLM provider layer: Bailian, OpenAI-compatible, Anthropic
+│   ├── llm.js              # LLM provider layer: OpenAI-compatible providers, Anthropic, Bailian
 │   ├── bl.js               # Bailian CLI wrapper: chat, web search, JSON parsing
 │   ├── news.js             # 18 sources, RSS/Atom/JSON parsing, multi-label categorization, cache
 │   ├── leaderboard.js      # LiveBench release discovery, CSV/weights parsing, scoring, cache

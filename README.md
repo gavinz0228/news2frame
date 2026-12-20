@@ -2,7 +2,7 @@
 
 News2Frame turns same-day global tech news and open-source AI updates into 1080×1920 vertical explainer videos for Xiaohongshu, Douyin, and YouTube Shorts.
 
-It aggregates 18 public news and open-source AI sources plus the LiveBench LLM leaderboard, uses an LLM to research and write a factual script in English or Chinese, synthesizes per-scene voiceover with Bailian TTS, and builds and renders a HyperFrames project as an MP4 with cover image and publishing copy.
+It aggregates 18 public news and open-source AI sources plus the LiveBench LLM leaderboard, uses a configurable LLM provider to research and write a factual script in English or Chinese, synthesizes per-scene voiceover with Bailian TTS, and builds and renders a HyperFrames project as an MP4 with cover image and publishing copy.
 
 The web interface is bilingual: English by default, with a Chinese toggle.
 
@@ -12,10 +12,11 @@ The web interface is bilingual: English by default, with a Chinese toggle.
 - **Topic filters**: keyword-based, multi-label classification into Open Models, Benchmarks, Local AI, AI, Hardware, Software & Security, Business, and Science. A single item can belong to more than one category. Includes title/summary search and paginated expansion.
 - **LiveBench LLM leaderboard**: discovers the latest LiveBench release, loads its `table.csv` and `categories.json`, computes an overall score using the official category weights, and displays the top 15 models with overall and per-category scores (Long Agentic, Reasoning, Coding, Browser, Data Analysis, Research, Design). Supports manual refresh, bilingual headers, 30-minute in-memory caching, disk caching, and stale fallback.
 - **Bilingual UI**: top-bar **Chinese / EN** switch; all UI labels, states, logs, errors, dates, and voice names are localized. The choice is stored in local storage. New scripts and voiceover use the current interface language. Chinese mode lists 16 Chinese-capable voices; English mode lists English-only voices first (Emily, Eric, Abby, Andy) plus bilingual voices.
-- **Objective script generation**: uses `bl search web --mode mcp` for research and `bl text chat` (default model `qwen3.8-max`) for structured JSON scripts: post title, hook, point/data scenes, ending, caption, hashtags, and publishing tip. Prompts in both languages require an objective, plain, fact-first newsroom style and prohibit internet slang, clickbait, emoji, exclamation stacking, and AI-style filler. A tone checker retries with feedback when violations are detected and falls back to deterministic cleanup.
+- **Configurable LLM providers**: script writing works with Alibaba Cloud Bailian (default), OpenAI, OpenRouter, DeepSeek, Anthropic Claude, or any custom OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM, proxies, etc.), selected through environment variables or `.env`. For Bailian, `bl search web --mode mcp` supplies research; for other providers, research is skipped by default or can still use Bailian web search with `WEB_SEARCH_PROVIDER=bailian`.
+- **Objective script generation**: structured JSON scripts with post title, opening, point/data scenes, ending, caption, hashtags, and publishing tip. Prompts in both languages require an objective, plain, fact-first newsroom style and prohibit internet slang, clickbait, emoji, exclamation stacking, and AI-style filler. A tone checker retries with feedback when violations are detected and falls back to deterministic cleanup.
 - **Duration-aware narration**: narration length per scene is calculated from the target duration, scene count, and fixed pauses so the final video stays near the selected 30 / 45 / 60 second target.
 - **TTS voiceover**: uses `bl speech synthesize` with Bailian voices (default model `qwen-audio-3.1-tts-flash`). Supports voice previews with per-voice/rate/language caching and 0.8x–1.2x speaking speed.
-- **HyperFrames vertical composition**: generates one sub-composition per scene with timing aligned to each TTS clip. Bundled Noto Sans SC fonts, GSAP, 9:16 safe-zone layout, three visual themes (Xiaohongshu, Douyin, YouTube Shorts), balanced Chinese and English line wrapping, adaptive headline sizing, per-scene subtitles, scene counter, progress bar, entrance animations, breathing pulses, and a closing hold. The ending call-to-action adapts per platform: follow/save on Xiaohongshu and Douyin, Subscribe on YouTube Shorts.
+- **HyperFrames vertical composition**: generates one sub-composition per scene with timing aligned to each TTS clip. The layout uses an 856 px content column, large adaptive typography, vertically balanced main content blocks, subtitles anchored near 80% height, and a progress bar below them so the frame is filled while leaving room for platform controls. Bundled Noto Sans SC fonts and GSAP, three visual themes (Xiaohongshu, Douyin, YouTube Shorts), mixed Chinese/English line wrapping that keeps Latin words intact, per-scene subtitles, scene counter, entrance animations, breathing pulses, and a closing hold. The ending call-to-action adapts per platform: follow/save on Xiaohongshu and Douyin, Subscribe on YouTube Shorts.
 - **Publishing output**: renders H.264 + AAC MP4 at 1080×1920 / 30 fps, extracts a JPG cover, keeps the editable HyperFrames project, supports one-click copy of title + caption + hashtags, lists research sources, and shows recent renders.
 
 ## Pipeline
@@ -33,29 +34,121 @@ The web interface is bilingual: English by default, with a Chinese toggle.
 | Requirement | Notes |
 | --- | --- |
 | Node.js >= 22 | Server uses built-in `fetch`, `http`, and `child_process`; no npm runtime dependencies |
-| Alibaba Cloud Bailian CLI `bl` | Must be installed and authenticated with a Bailian API key (`bl auth status`) |
+| An LLM provider and API key | Alibaba Cloud Bailian is the default; OpenAI, OpenRouter, DeepSeek, Anthropic Claude, and custom OpenAI-compatible endpoints are also supported |
+| Alibaba Cloud Bailian CLI `bl` | Required for TTS (voice list, previews, voiceover). Also required for LLM and web research when using the default Bailian provider, and for Bailian web search with other providers |
 | HyperFrames CLI `hyperframes` | Verified with `0.9.86`; manages Chrome for rendering |
 | `ffmpeg` and `ffprobe` | Used to read audio durations, extract covers, and measure video |
 
 ## Quick start
 
 ```bash
+# Optional: configure an LLM provider and API key (see below)
+cp .env.example .env
+
 # No npm install is required (no npm dependencies)
 npm start
 # Open http://127.0.0.1:8787
 ```
 
-For automatic restart during development:
-
-```bash
-npm run dev
-```
+`npm start` and `npm run dev` run Node with `--env-file-if-exists=.env`, so a local `.env` file is loaded automatically when present. `.env` is ignored by git.
 
 The interface opens in English. Use the **Chinese / EN** switch in the top bar to change language; the choice is remembered. News headlines and summaries remain the original English reporting from the source outlets. Scripts and voiceover follow the selected interface language.
 
-## Changing the LLM API key
+## LLM providers and API keys
 
-News2Frame calls the Alibaba Cloud Bailian CLI (`bl`) for every LLM, search, and TTS operation. The API key is managed by `bl`, not stored in this repository.
+News2Frame is not tied to Bailian for script writing. The active LLM provider is selected with `LLM_PROVIDER`; keys and models are read from environment variables or `.env`. TTS voice synthesis currently still uses the Bailian CLI (see the TTS note below).
+
+### Provider overview
+
+| Provider | `LLM_PROVIDER` | API key variable | Model variable (example default) | Base URL variable / default |
+| --- | --- | --- | --- | --- |
+| Alibaba Cloud Bailian (default) | `bailian` | `bl auth login` (see below) | `BL_TEXT_MODEL` or `LLM_MODEL` (`qwen3.8-max` via CLI default) | `BL_BASE_URL` / `bl` config |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` (`gpt-4o-mini`) | `OPENAI_BASE_URL` / `https://api.openai.com/v1` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` (`openai/gpt-4o-mini`) | `OPENROUTER_BASE_URL` / `https://openrouter.ai/api/v1` |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` (`deepseek-chat`) | `DEEPSEEK_BASE_URL` / `https://api.deepseek.com` |
+| Anthropic Claude | `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-5`) | `ANTHROPIC_BASE_URL` / `https://api.anthropic.com/v1` |
+| Custom OpenAI-compatible API | `custom` | `LLM_API_KEY` | `LLM_MODEL` (required) | `LLM_BASE_URL` (required, e.g. `http://127.0.0.1:11434/v1`) |
+
+- `LLM_MODEL` overrides the model for any provider.
+- Aliases: `claude` → `anthropic`, `dashscope` / `aliyun` / `alibaba` → `bailian`, `openai-compatible` → `custom`.
+- Model defaults are examples; set the model variable to a current model ID supported by your account.
+- `GET /api/health` returns the active `llm.provider`, `llm.model`, `llm.research`, and configuration errors without exposing keys.
+- Verify provider setup with `curl http://127.0.0.1:8787/api/health`.
+
+### OpenAI
+
+```env
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
+# OPENAI_BASE_URL=https://api.openai.com/v1
+```
+
+### OpenRouter
+
+```env
+LLM_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=openai/gpt-4o-mini
+# OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+# Optional request headers:
+# OPENROUTER_SITE_URL=http://localhost:8787
+# OPENROUTER_TITLE=News2Frame
+```
+
+### DeepSeek
+
+```env
+LLM_PROVIDER=deepseek
+DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_MODEL=deepseek-chat
+# DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+
+### Anthropic Claude
+
+```env
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-4-5
+# ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+# ANTHROPIC_VERSION=2023-06-01
+```
+
+### Custom OpenAI-compatible endpoint
+
+Use this for Ollama, vLLM, LM Studio, LiteLLM, a company proxy, or any service that implements `POST <base>/chat/completions` with Bearer authentication.
+
+```env
+LLM_PROVIDER=custom
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_API_KEY=local-key
+LLM_MODEL=qwen3:8b
+```
+
+The app sends requests to `<LLM_BASE_URL>/chat/completions`. If `LLM_BASE_URL` already ends with `/chat/completions`, it is used as-is. `LLM_MODEL` is required for the custom provider.
+
+### Web research (`WEB_SEARCH_PROVIDER`)
+
+| Value | Behavior |
+| --- | --- |
+| `bailian` | Uses `bl search web --mode mcp` to retrieve research notes (requires the Bailian CLI and credentials) |
+| `none` | Skips web research; the script is written from the news headline and summary |
+| unset | Defaults to `bailian` when `LLM_PROVIDER=bailian`, otherwise `none` |
+
+When research is skipped, generation still works and `meta.researchMode` is `none`. Other search providers are not built in.
+
+### TTS note
+
+Voice listing, previews, and voiceover always call Alibaba Cloud Bailian (`bl speech synthesize`), even when `LLM_PROVIDER` is set to OpenAI, OpenRouter, DeepSeek, Anthropic, or custom. TTS therefore still requires the `bl` CLI and a valid Bailian credential.
+
+- Default TTS model: `qwen-audio-3.1-tts-flash`
+- Token Plan keys do not support `qwen-audio-3.1-tts-flash`: log in with `bl auth login --api-key <TOKEN_PLAN_KEY>` and set `BL_TTS_MODEL=qwen-audio-3.0-tts-plus`.
+- The voice list is fetched for the same model, so Chinese and English voice availability follows `BL_TTS_MODEL`.
+
+### Changing the Bailian API key (default provider)
+
+The default Bailian provider uses the `bl` CLI for chat, web research, and TTS. The key is managed by `bl`, not stored in this repository.
 
 Credentials are resolved in this order by `bl`:
 
@@ -63,67 +156,46 @@ Credentials are resolved in this order by `bl`:
 2. Environment variables (`DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL`)
 3. The active profile in `~/.bailian/config.json` (by default the `default` profile)
 
-### Get an API key
-
-Create or copy a DashScope API key in the Bailian console:
+Get a DashScope API key from the Bailian console:
 
 - China site: https://bailian.console.aliyun.com/
 - International site: https://modelstudio.console.alibabacloud.com/
 
-Token Plan subscription keys are also supported; see the Token Plan note below.
-
-### Method 1: Replace the key with the `bl` CLI (recommended)
+Replace the key with the CLI (recommended):
 
 ```bash
 # Replace the active API key with a new ordinary or Token Plan API key
 bl auth login --api-key <NEW_API_KEY>
 
-# Check the credential status (the key is displayed masked)
+# Check the credential status (masked)
 bl auth status
 ```
 
-To log in through the browser console instead (ordinary API keys only):
+Log in through the browser console instead (ordinary API keys only):
 
 ```bash
-# China site (default)
-bl auth login --console
-
-# International site
-bl auth login --console --console-site international
+bl auth login --console                              # China site (default)
+bl auth login --console --console-site international # International site
 ```
 
-Useful related commands:
+Related commands:
 
 ```bash
-# Remove stored credentials and log in again
-bl auth logout
-
-# List profiles and switch the active profile
-bl config list
-bl config use --name default
-
-# Inspect the active configuration
-bl config show --output text
+bl auth logout                  # Clear stored credentials
+bl config list                  # List profiles
+bl config use --name default    # Switch the active profile
+bl config show --output text    # Inspect configuration (may show credentials)
 ```
 
-`bl config show` may display credential values; do not paste its output publicly.
+If a named profile is active, update it with `bl --config <profile> auth login --api-key <NEW_API_KEY>` or switch back with `bl config use --name default` before logging in. The server invokes `bl` per request, so a new key takes effect immediately.
 
-If a named profile is active, either update that profile with `bl --config <profile> auth login --api-key <NEW_API_KEY>` or switch back with `bl config use --name default` before logging in. The running server invokes `bl` per request, so a new key is used immediately; restarting the server is optional.
+Override the key for one shell session or in `.env` (the environment takes precedence over `~/.bailian/config.json`):
 
-### Method 2: Override the key for one shell session
-
-Export the key before starting the server. The environment variable takes precedence over the profile stored in `~/.bailian/config.json`.
-
-```bash
-export DASHSCOPE_API_KEY="<NEW_API_KEY>"
-npm start
+```env
+DASHSCOPE_API_KEY=sk-your-new-key
 ```
 
-The server does not automatically load `.env` files. Export variables in the shell or use a process manager. `.env` is listed in `.gitignore`.
-
-### Method 3: Edit the Bailian config file directly
-
-The CLI stores credentials in `~/.bailian/config.json`. Open that file and update the `api_key` field (keep any other existing fields intact):
+Or edit the `api_key` field directly in `~/.bailian/config.json` (keep other fields intact), then verify with `bl auth status`:
 
 ```json
 {
@@ -131,51 +203,23 @@ The CLI stores credentials in `~/.bailian/config.json`. Open that file and updat
 }
 ```
 
-This file lives outside the repository. Prefer `bl auth login --api-key` when possible; if you edit the file manually, verify the result with `bl auth status`. Never commit API keys or the Bailian config file. This repository contains no credentials.
+The config file lives outside the repository. Never commit API keys, `.env`, or the Bailian config file. This repository contains no credentials.
 
-### Change the endpoint, region, or models
+Change the Bailian endpoint or models:
 
-- **Endpoint / region** (for search, chat, and TTS through `bl`):
+```bash
+# Endpoint / region (applies to search, chat, and TTS via bl)
+bl config set --key base_url --value https://dashscope-intl.aliyuncs.com
+# or for one shell session / .env
+DASHSCOPE_BASE_URL=https://dashscope-intl.aliyuncs.com
 
-  ```bash
-  bl config set --key base_url --value https://dashscope-intl.aliyuncs.com
-  # or for one shell session
-  export DASHSCOPE_BASE_URL="https://dashscope-intl.aliyuncs.com"
-  ```
+# Text model
+BL_TEXT_MODEL=qwen3.8-max npm start
+# or override for any provider
+LLM_MODEL=qwen3.8-max npm start
+```
 
-  The app's `BL_BASE_URL` variable passes `--base-url` to `bl text chat` only. To switch the endpoint consistently for search and TTS as well, use `bl config set --key base_url` or `DASHSCOPE_BASE_URL`.
-
-- **Text model** (script writing): defaults to the CLI default `qwen3.8-max`.
-
-  ```bash
-  BL_TEXT_MODEL=qwen3.8-max npm start
-  ```
-
-- **TTS model**: defaults to `qwen-audio-3.1-tts-flash`.
-
-  ```bash
-  BL_TTS_MODEL=qwen-audio-3.1-tts-flash npm start
-  ```
-
-- **Token Plan keys**: Token Plan does not support `qwen-audio-3.1-tts-flash`. Log in with `bl auth login --api-key <TOKEN_PLAN_KEY>` and set:
-
-  ```bash
-  BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
-  ```
-
-  The voice list is fetched for the same model, so Chinese and English voice availability follows `BL_TTS_MODEL`.
-
-### What uses the API key
-
-| Operation | CLI call | Default model |
-| --- | --- | --- |
-| Story research | `bl search web --mode mcp` | `qwen3.8-max` (CLI default) |
-| Script generation | `bl text chat` via stdin messages | `qwen3.8-max` (CLI default) |
-| Voice list, previews, and voiceover | `bl speech synthesize` | `qwen-audio-3.1-tts-flash` |
-
-The server sets `BAILIAN_CALLER_TYPE=script` and `BAILIAN_CALLER_NAME=news2frame` for `bl` calls.
-
-News2Frame is built around the Bailian CLI. To use a different LLM provider or a non-compatible API, replace the wrappers in `server/bl.js` and `server/voice.js`. Setting only a different API key switches credentials inside Bailian, not to another vendor.
+`BL_BASE_URL` is passed as `--base-url` to `bl text chat` only. To switch the endpoint consistently for search and TTS, use `bl config set --key base_url` or `DASHSCOPE_BASE_URL`.
 
 ## Environment variables
 
@@ -183,14 +227,24 @@ News2Frame is built around the Bailian CLI. To use a different LLM provider or a
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP port |
 | `HOST` | `127.0.0.1` | Listen address; localhost only by default |
+| `LLM_PROVIDER` | `bailian` | Script-writing provider: `bailian`, `openai`, `openrouter`, `deepseek`, `anthropic`, or `custom` |
+| `LLM_MODEL` | provider default | Model override for the active provider |
+| `WEB_SEARCH_PROVIDER` | `bailian` for Bailian, else `none` | `bailian` or `none` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_BASE_URL` | — / `gpt-4o-mini` / `https://api.openai.com/v1` | OpenAI provider |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` / `OPENROUTER_BASE_URL` | — / `openai/gpt-4o-mini` / `https://openrouter.ai/api/v1` | OpenRouter provider |
+| `OPENROUTER_SITE_URL` / `OPENROUTER_TITLE` | `http://localhost:8787` / `News2Frame` | Optional OpenRouter request headers |
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_BASE_URL` | — / `deepseek-chat` / `https://api.deepseek.com` | DeepSeek provider |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` / `ANTHROPIC_BASE_URL` | — / `claude-sonnet-4-5` / `https://api.anthropic.com/v1` | Anthropic Claude provider |
+| `ANTHROPIC_VERSION` | `2023-06-01` | Anthropic API version header |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | — | Custom OpenAI-compatible provider (`LLM_MODEL` is shared across providers) |
 | `BL_BIN` | `bl` | Path to the Bailian CLI |
-| `BL_TEXT_MODEL` | CLI default (`qwen3.8-max`) | Text model for script generation |
-| `BL_TTS_MODEL` | `qwen-audio-3.1-tts-flash` | TTS and voice-list model |
+| `BL_TEXT_MODEL` | CLI default (`qwen3.8-max`) | Text model for the Bailian provider (override with `LLM_MODEL`) |
+| `BL_TTS_MODEL` | `qwen-audio-3.1-tts-flash` | TTS and voice-list model (Token Plan: `qwen-audio-3.0-tts-plus`) |
 | `BL_BASE_URL` | CLI config | Base URL passed to `bl text chat` |
 | `HYPERFRAMES_BIN` | `hyperframes` | Path to the HyperFrames CLI |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Media tool paths |
 
-Bailian CLI also reads `DASHSCOPE_API_KEY` and `DASHSCOPE_BASE_URL` directly from the environment.
+The Bailian CLI also reads `DASHSCOPE_API_KEY` and `DASHSCOPE_BASE_URL` from the environment.
 
 Example:
 
@@ -202,6 +256,7 @@ PORT=8790 BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
 
 ```
 .
+├── .env.example            # Provider and API key examples
 ├── LICENSE
 ├── package.json
 ├── README.md
@@ -212,6 +267,7 @@ PORT=8790 BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
 ├── server/
 │   ├── index.js            # HTTP server, static files and Range requests, API routes
 │   ├── proc.js             # Child process helper (stdin, timeouts, output capture)
+│   ├── llm.js              # LLM provider layer: Bailian, OpenAI-compatible, Anthropic
 │   ├── bl.js               # Bailian CLI wrapper: chat, web search, JSON parsing
 │   ├── news.js             # 18 sources, RSS/Atom/JSON parsing, multi-label categorization, cache
 │   ├── leaderboard.js      # LiveBench release discovery, CSV/weights parsing, scoring, cache
@@ -256,7 +312,7 @@ npm run render     # Re-render
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Health check and active TTS model |
+| `GET` | `/api/health` | Health check, active TTS model, and configured LLM provider/model/research mode |
 | `GET` | `/api/news?refresh=1` | News list; each item has `category` and multi-label `categories`; `refresh=1` bypasses cache |
 | `GET` | `/api/leaderboard?refresh=1` | LiveBench leaderboard (top 15 models with category scores); `refresh=1` bypasses cache |
 | `GET` | `/api/voices?refresh=1` | Bailian voice catalog with `chinese` / `english` flags (7-day cache) |
@@ -276,18 +332,20 @@ npm run render     # Re-render
 
 - News feeds and LiveBench data are public endpoints and may change or become unavailable. A failed source is skipped; if all sources fail and a cache exists, cached data is returned with a warning. The Verge and GitHub Releases use Atom; Hacker News uses the Algolia API; Hugging Face Trending uses the Hugging Face API; LiveBench release discovery reads the LiveBench front-end script and falls back to known releases or cached data.
 - Headlines and summaries stay in their original English. Chinese scripts are written by the LLM after reading the English reporting; the list itself is not machine-translated.
+- TTS always requires the Bailian CLI (`bl speech synthesize`) and a valid Bailian credential, regardless of `LLM_PROVIDER`. With a non-Bailian LLM provider and no Bailian CLI, script generation works but voiceover is unavailable.
 - Script facts come from the LLM and retrieved snippets. The LLM can still make mistakes; review facts and wording on the Review the script screen before publishing.
 - Generated videos contain TTS voiceover and animated graphics only. No background music is included; add audio tracks in the HyperFrames project if needed.
 - Video durations follow actual TTS audio durations and include a lead-in and roughly 2.4 seconds of closing hold. Narration length is constrained for the target duration, but final videos may run a few seconds longer.
 - The tone checker blocks a fixed list of clickbait, slang, and AI-style phrases and removes emoji and exclamation marks during fallback cleanup. It is not a general moderation system.
-- `hyperframes check` may report `timeline_track_too_dense` for scene files with 4–5 timed elements. This is an advisory lint warning and does not affect rendering.
+- `hyperframes check` may report `timeline_track_too_dense` for scene files with 4–5 timed elements. This is an advisory lint warning and does not affect rendering. Scene text blocks are marked `data-layout-allow-safe-zone` because the composition intentionally uses a wider vertical frame than TikTok's conservative title-safe band; the layout keeps its own margins for platform controls.
 - LiveBench scores are public benchmark results and are shown for reference only.
 - This is a local single-user tool with no authentication. Keep `HOST=127.0.0.1` unless you accept LAN exposure risk.
 - Concurrent render requests are queued by HyperFrames' render lock.
 
 ## Troubleshooting
 
-- **`bl` not authenticated or auth failure**: run `bl auth status`, then log in with `bl auth login --api-key <key>` or `bl auth login --console`.
+- **`bl` not authenticated or auth failure**: run `bl auth status`, then log in with `bl auth login --api-key <key>` or `bl auth login --console`. This is required for TTS in all modes and for script generation/research when using the Bailian provider.
+- **LLM provider error (`LLM_PROVIDER`, missing key, HTTP 401/404, empty response)**: check `GET /api/health` for `llm.error`; confirm the matching API key and model variables in `.env`, and for `custom` confirm the endpoint exposes `POST /chat/completions` and that `LLM_MODEL` is set.
 - **TTS model not supported**: confirm `BL_TTS_MODEL` matches your account type. Ordinary API keys default to `qwen-audio-3.1-tts-flash`; Token Plan uses `qwen-audio-3.0-tts-plus`.
 - **No suitable voice in English mode**: English mode shows only voices marked as supporting English (Emily, Eric, Abby, Andy, and bilingual voices). Switch to Chinese for the full Chinese voice list.
 - **Port in use**: start with `PORT=8790 npm start`.

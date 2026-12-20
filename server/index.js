@@ -7,6 +7,7 @@ import { getNews } from './news.js';
 import { getLeaderboard } from './leaderboard.js';
 import { generateScript } from './script.js';
 import { listVoices, getVoicePreview, TTS_MODEL } from './voice.js';
+import { getLlmInfo } from './llm.js';
 import { createJob, getJob, listOutputs, OUTPUT_DIR } from './render.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -163,7 +164,7 @@ async function handleApi(req, res, url) {
   const { pathname, searchParams } = url;
 
   if (req.method === 'GET' && pathname === '/api/health') {
-    sendJson(res, 200, { ok: true, ttsModel: TTS_MODEL, time: new Date().toISOString() });
+    sendJson(res, 200, { ok: true, ttsModel: TTS_MODEL, llm: getLlmInfo(), time: new Date().toISOString() });
     return;
   }
 
@@ -346,7 +347,9 @@ server.on('error', (err) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  News2Frame 已启动 → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
-  console.log(`  新闻源：TechCrunch / The Verge / Ars Technica / WIRED / MIT / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM / Hacker News 等 19 个`);
+  console.log(`  新闻源：TechCrunch / The Verge / Ars Technica / WIRED / MIT / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM / Hacker News 等 18 个`);
   console.log(`  LLM 评分榜：LiveBench（livebench.ai）`);
+  const llm = getLlmInfo();
+  console.log(`  LLM：${llm.configured ? `${llm.label} · ${llm.model}` : `未配置（${llm.error}）`} | 联网检索：${llm.configured ? llm.research : '—'}`);
   console.log(`  TTS 模型：${TTS_MODEL}\n`);
 });

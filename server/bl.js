@@ -69,8 +69,8 @@ export async function chat(messages, options = {}) {
     'json',
   ];
   if (options.temperature !== undefined) args.push('--temperature', String(options.temperature));
-  if (process.env.BL_TEXT_MODEL) args.push('--model', process.env.BL_TEXT_MODEL);
-  if (process.env.BL_BASE_URL) args.push('--base-url', process.env.BL_BASE_URL);
+  if (options.model) args.push('--model', String(options.model));
+  if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
 
   const { stdout } = await runBl(args, {
     input: JSON.stringify(messages),

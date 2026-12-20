@@ -107,6 +107,13 @@ function isWordBasedText(text) {
   return /\s/.test(source) && letters > cjk * 2;
 }
 
+function mixedTokens(source) {
+  const tokens = [];
+  const re = /[A-Za-z0-9]+(?:[.'’][A-Za-z0-9]+)*|[-_/]|\s+|[\s\S]/gu;
+  for (const match of source.matchAll(re)) tokens.push(match[0]);
+  return tokens;
+}
+
 function wrapUnitsGreedyChars(text, maxUnits) {
   const results = [];
   const paragraphs = String(text || '').replace(/\r/g, '').split(/\n+/);
@@ -120,20 +127,50 @@ function wrapUnitsGreedyChars(text, maxUnits) {
       line = '';
       units = 0;
     };
-    for (const ch of source) {
-      const width = charWidth(ch);
-      const closing = /^[，。！？：；、）》」』】,.!?:;)]$/.test(ch);
-      if (units + width > maxUnits && line && !closing) {
-        const match = line.match(/^(.*[，。！？：；、,.!?:;])\s*(\S.*)$/);
-        if (match && match[1].length >= Math.floor(line.length * 0.55)) {
-          results.push(match[1].trim());
-          line = match[2] + ch;
-          units = visualUnits(line);
+    for (const token of mixedTokens(source)) {
+      if (/^\s+$/.test(token)) {
+        if (!line) continue;
+        if (units + 0.32 > maxUnits) {
+          flush();
           continue;
+        }
+        line += ' ';
+        units += charWidth(' ');
+        continue;
+      }
+      const width = visualUnits(token);
+      const closing = /^[，。！？：；、）》」』】,.!?:;)]$/.test(token);
+      const isLatinWord = token.length > 1 && /^[A-Za-z0-9]/.test(token);
+      if (units + width > maxUnits && line && !closing) {
+        if (!isLatinWord) {
+          const match = line.match(/^(.*[，。！？：；、,.!?:;])\s*(\S.*)$/);
+          if (match && match[1].length >= Math.floor(line.length * 0.55)) {
+            results.push(match[1].trim());
+            line = match[2] + token;
+            units = visualUnits(line);
+            continue;
+          }
         }
         flush();
       }
-      line += ch;
+      if (!line && width > maxUnits) {
+        let piece = '';
+        let pieceUnits = 0;
+        for (const ch of Array.from(token)) {
+          const chWidth = charWidth(ch);
+          if (piece && pieceUnits + chWidth > maxUnits) {
+            results.push(piece);
+            piece = '';
+            pieceUnits = 0;
+          }
+          piece += ch;
+          pieceUnits += chWidth;
+        }
+        line = piece;
+        units = pieceUnits;
+        continue;
+      }
+      line += token;
       units += width;
     }
     flush();
@@ -190,12 +227,32 @@ function wrapUnits(text, maxUnits, balance = false) {
   return second.length === first.length ? second : first;
 }
 
-function titleLayout(text, { baseMaxUnits, baseMaxLines, compactMaxUnits, compactMaxLines, xsMaxUnits }) {
-  const baseLines = wrapUnits(text, baseMaxUnits, false).length;
-  if (baseLines <= baseMaxLines) return { variant: '', maxUnits: baseMaxUnits };
-  const compactLines = wrapUnits(text, compactMaxUnits, false).length;
-  if (compactLines <= compactMaxLines) return { variant: ' is-compact', maxUnits: compactMaxUnits };
-  return { variant: ' is-compact is-xs', maxUnits: xsMaxUnits };
+function pickTitleLayout(text, cfg) {
+  const measure = (units) => wrapUnits(text, units, false);
+  const build = (variant, block) => {
+    const lines = measure(block.units);
+    return {
+      variant,
+      maxUnits: block.units,
+      font: block.font,
+      lh: block.lh,
+      lines: lines.length,
+      height: Math.ceil(lines.length * block.font * block.lh),
+    };
+  };
+  const base = build('', cfg.base);
+  if (base.lines <= cfg.base.maxLines) return base;
+  const compact = build(' is-compact', cfg.compact);
+  if (compact.lines <= cfg.compact.maxLines) return compact;
+  return build(' is-compact is-xs', cfg.xs);
+}
+
+function textBlockHeight(text, maxUnits, font, lh) {
+  return Math.ceil(wrapUnits(text, maxUnits, false).length * font * lh);
+}
+
+function centerTop(centerY, height) {
+  return Math.round(centerY - height / 2);
 }
 
 function renderRichText(text, maxUnits, highlight = '', highlightClass = 'hl') {
@@ -287,22 +344,22 @@ const SCENE_CSS = `${fontFaceCss()}
     }
     .accent-bar {
       position: absolute;
-      left: 130px;
-      top: 310px;
-      width: 64px;
-      height: 8px;
-      border-radius: 4px;
+      left: 76px;
+      top: 178px;
+      width: 84px;
+      height: 10px;
+      border-radius: 5px;
       background: var(--accent);
     }
     .clip { position: absolute; }
     .anim { position: relative; }
-    .badge-wrap { left: 130px; top: 334px; width: 650px; }
-    .badge-row { display: flex; align-items: center; justify-content: space-between; width: 650px; }
+    .badge-wrap { left: 76px; top: 206px; width: 856px; }
+    .badge-row { display: flex; align-items: center; justify-content: space-between; width: 856px; }
     .badge-pill {
       display: inline-block;
-      padding: 10px 24px;
+      padding: 12px 28px;
       border-radius: 999px;
-      font-size: 30px;
+      font-size: 34px;
       font-weight: 700;
       letter-spacing: 1px;
       color: var(--accent-text);
@@ -312,7 +369,7 @@ const SCENE_CSS = `${fontFaceCss()}
       white-space: nowrap;
     }
     .badge-count {
-      font-size: 28px;
+      font-size: 30px;
       font-weight: 700;
       letter-spacing: 2px;
       color: var(--muted);
@@ -321,87 +378,88 @@ const SCENE_CSS = `${fontFaceCss()}
     }
     .headline { font-weight: 900; color: var(--text); letter-spacing: -0.5px; }
     .hl { font-style: normal; color: var(--accent); }
-    .hook-title { left: 130px; top: 434px; width: 650px; }
-    .hook-title h1 { font-size: 82px; line-height: 1.12; }
-    .hook-title.is-compact h1 { font-size: 64px; line-height: 1.14; }
-    .hook-title.is-xs h1 { font-size: 52px; line-height: 1.16; }
-    .hook-body { left: 130px; top: 736px; width: 650px; }
-    .hook-body p { font-size: 40px; line-height: 1.5; font-weight: 500; color: var(--muted); }
-    .hook-body.is-long p { font-size: 34px; line-height: 1.48; }
-    .hook-body.is-xlong p { font-size: 28px; line-height: 1.45; }
-    .point-title { left: 130px; top: 440px; width: 650px; }
-    .point-title h1 { font-size: 70px; line-height: 1.17; }
-    .point-title.is-data h1 { font-size: 64px; line-height: 1.17; }
-    .point-title.is-compact h1 { font-size: 56px; line-height: 1.16; }
-    .point-title.is-xs h1 { font-size: 48px; line-height: 1.16; }
-    .focus-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
-    .focus-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
-    .focus-word { font-size: 34px; font-weight: 900; color: var(--accent); letter-spacing: 1px; line-height: 1.25; }
-    .body-card-wrap { left: 130px; top: 752px; width: 650px; }
+    .hook-title { left: 76px; width: 856px; }
+    .hook-title h1 { font-size: 104px; line-height: 1.1; }
+    .hook-title.is-compact h1 { font-size: 88px; line-height: 1.12; }
+    .hook-title.is-xs h1 { font-size: 72px; line-height: 1.14; }
+    .hook-body { left: 76px; width: 856px; }
+    .hook-body p { font-size: 46px; line-height: 1.45; font-weight: 500; color: var(--muted); }
+    .hook-body.is-long p { font-size: 38px; line-height: 1.42; }
+    .hook-body.is-xlong p { font-size: 32px; line-height: 1.4; }
+    .point-title { left: 76px; width: 856px; }
+    .point-title h1 { font-size: 88px; line-height: 1.14; }
+    .point-title.is-data h1 { font-size: 82px; line-height: 1.14; }
+    .point-title.is-compact h1 { font-size: 74px; line-height: 1.15; }
+    .point-title.is-xs h1 { font-size: 60px; line-height: 1.15; }
+    .focus-row { display: flex; align-items: center; gap: 18px; margin-bottom: 20px; }
+    .focus-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+    .focus-word { font-size: 38px; font-weight: 900; color: var(--accent); letter-spacing: 1px; line-height: 1.2; }
+    .body-card-wrap { left: 76px; width: 856px; }
     .body-card {
       background: var(--card);
-      border: 2px solid var(--card-border);
-      border-left: 8px solid var(--accent);
-      border-radius: 24px;
-      padding: 18px 24px;
+      border: 3px solid var(--card-border);
+      border-left: 10px solid var(--accent);
+      border-radius: 28px;
+      padding: 26px 30px;
     }
-    .body-card p { font-size: 40px; line-height: 1.48; font-weight: 500; color: var(--muted); }
-    .body-card-wrap.is-long .body-card p { font-size: 33px; line-height: 1.42; }
-    .body-card-wrap.is-xlong .body-card p { font-size: 28px; line-height: 1.42; }
-    .ending-title { left: 130px; top: 446px; width: 650px; }
-    .ending-title h1 { font-size: 76px; line-height: 1.15; }
-    .ending-title.is-compact h1 { font-size: 62px; line-height: 1.14; }
-    .ending-title.is-xs h1 { font-size: 52px; line-height: 1.15; }
-    .ending-body { left: 130px; top: 730px; width: 650px; }
-    .ending-body p { font-size: 38px; line-height: 1.5; font-weight: 500; color: var(--muted); }
-    .ending-body.is-long p { font-size: 32px; line-height: 1.45; }
-    .ending-body.is-xlong p { font-size: 27px; line-height: 1.42; }
-    .follow-wrap { left: 130px; top: 872px; width: 650px; }
-    .follow-row { display: flex; align-items: center; gap: 14px; }
+    .body-card p { font-size: 46px; line-height: 1.4; font-weight: 500; color: var(--muted); }
+    .body-card-wrap.is-long .body-card p { font-size: 38px; line-height: 1.38; }
+    .body-card-wrap.is-xlong .body-card p { font-size: 32px; line-height: 1.38; }
+    .ending-title { left: 76px; width: 856px; }
+    .ending-title h1 { font-size: 96px; line-height: 1.13; }
+    .ending-title.is-compact h1 { font-size: 80px; line-height: 1.14; }
+    .ending-title.is-xs h1 { font-size: 64px; line-height: 1.15; }
+    .ending-body { left: 76px; width: 856px; }
+    .ending-body p { font-size: 44px; line-height: 1.45; font-weight: 500; color: var(--muted); }
+    .ending-body.is-long p { font-size: 36px; line-height: 1.42; }
+    .ending-body.is-xlong p { font-size: 31px; line-height: 1.4; }
+    .follow-wrap { left: 76px; width: 856px; }
+    .follow-row { display: flex; align-items: center; gap: 16px; }
     .follow-pill {
       display: inline-block;
-      padding: 11px 22px;
+      padding: 12px 28px;
       border-radius: 999px;
       background: var(--accent);
       color: var(--chip-text);
-      font-size: 30px;
+      font-size: 34px;
       font-weight: 900;
       letter-spacing: 1px;
       white-space: nowrap;
       line-height: 1.25;
     }
-    .follow-note { font-size: 28px; font-weight: 700; color: var(--muted); letter-spacing: 1px; white-space: nowrap; }
-    .caption-wrap { left: 130px; top: 944px; width: 650px; }
+    .follow-note { font-size: 30px; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; white-space: nowrap; }
+    .caption-wrap { left: 76px; bottom: 444px; width: 856px; }
     .caption {
       font-weight: 700;
       color: var(--text);
       background: var(--caption-bg);
       border: 2px solid rgba(255, 255, 255, 0.16);
-      border-radius: 22px;
-      padding: 18px 24px;
+      border-radius: 24px;
+      padding: 22px 30px;
     }
-    .c-34 { font-size: 34px; line-height: 1.38; }
-    .c-31 { font-size: 31px; line-height: 1.38; }
-    .c-28 { font-size: 28px; line-height: 1.38; }
-    .c-25 { font-size: 25px; line-height: 1.38; }
+    .c-42 { font-size: 42px; line-height: 1.36; }
+    .c-38 { font-size: 38px; line-height: 1.36; }
+    .c-34 { font-size: 34px; line-height: 1.36; }
+    .c-30 { font-size: 30px; line-height: 1.36; }
     .progress-track {
       position: absolute;
-      left: 130px;
-      top: 1206px;
-      width: 650px;
-      height: 8px;
-      border-radius: 4px;
+      left: 76px;
+      top: 1524px;
+      width: 856px;
+      height: 10px;
+      border-radius: 5px;
       background: rgba(255, 255, 255, 0.14);
       overflow: hidden;
     }
-    .progress-fill { width: 100%; height: 100%; border-radius: 4px; background: var(--accent); }`;
+    .progress-fill { width: 100%; height: 100%; border-radius: 5px; background: var(--accent); }`;
+
 
 function pickCaptionClass(narration) {
   const units = visualUnits(narration);
-  if (units <= 34) return { cls: 'c-34', maxUnits: 17 };
-  if (units <= 52) return { cls: 'c-31', maxUnits: 18.8 };
-  if (units <= 76) return { cls: 'c-28', maxUnits: 20.8 };
-  return { cls: 'c-25', maxUnits: 23.2 };
+  if (units <= 36) return { cls: 'c-42', maxUnits: 18.4 };
+  if (units <= 52) return { cls: 'c-38', maxUnits: 20.4 };
+  if (units <= 78) return { cls: 'c-34', maxUnits: 22.8 };
+  return { cls: 'c-30', maxUnits: 25.5 };
 }
 
 function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platform = 'xiaohongshu') {
@@ -450,8 +508,8 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
   markup.push(`      <div id="${p}-badge" class="clip badge-wrap" data-start="0" data-duration="${dAll}">
         <div class="anim" id="${p}-badge-anim">
           <div class="badge-row">
-            <span class="badge-pill">${escapeHtml(badge)}</span>
-            <span class="badge-count">${counter}</span>
+            <span class="badge-pill" data-layout-allow-safe-zone>${escapeHtml(badge)}</span>
+            <span class="badge-count" data-layout-allow-safe-zone>${counter}</span>
           </div>
         </div>
       </div>`);
@@ -464,17 +522,16 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
   let followSel = null;
 
   if (kind === 'hook') {
-    const layout = titleLayout(headline, {
-      baseMaxUnits: 7.2,
-      baseMaxLines: 3,
-      compactMaxUnits: 9.3,
-      compactMaxLines: 4,
-      xsMaxUnits: 12.2,
+    const layout = pickTitleLayout(headline, {
+      base: { units: 7.8, font: 104, lh: 1.1, maxLines: 2 },
+      compact: { units: 9.3, font: 88, lh: 1.12, maxLines: 3 },
+      xs: { units: 11.3, font: 72, lh: 1.14 },
     });
+    const titleTop = centerTop(620, layout.height);
     const titleHtml = renderRichText(headline, layout.maxUnits, highlight);
-    markup.push(`      <div id="${p}-title" class="clip hook-title${layout.variant}" data-start="0" data-duration="${dAll}">
+    markup.push(`      <div id="${p}-title" class="clip hook-title${layout.variant}" style="top:${titleTop}px" data-start="0" data-duration="${dAll}">
         <div class="anim" id="${p}-title-anim">
-          <h1 class="headline">${titleHtml}</h1>
+          <h1 class="headline" data-layout-allow-safe-zone>${titleHtml}</h1>
         </div>
       </div>`);
     tweens.push(
@@ -484,11 +541,15 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
     if (body) {
       const units = visualUnits(body);
       const bodyClass = units <= 30 ? '' : units <= 52 ? ' is-long' : ' is-xlong';
-      const maxUnits = units <= 30 ? 15.8 : units <= 52 ? 18.8 : 22.5;
+      const font = units <= 30 ? 46 : units <= 52 ? 38 : 32;
+      const lh = units <= 30 ? 1.45 : units <= 52 ? 1.42 : 1.4;
+      const maxUnits = units <= 30 ? 17.8 : units <= 52 ? 21.6 : 25.4;
+      const height = textBlockHeight(body, maxUnits, font, lh);
+      const bodyTop = Math.max(titleTop + layout.height + 56, centerTop(1025, height));
       bodySel = `${p}-body-anim`;
-      markup.push(`      <div id="${p}-body" class="clip hook-body${bodyClass}" data-start="${bodyStart}" data-duration="${bodyDur}">
+      markup.push(`      <div id="${p}-body" class="clip hook-body${bodyClass}" style="top:${bodyTop}px" data-start="${bodyStart}" data-duration="${bodyDur}">
         <div class="anim" id="${bodySel}">
-          <p>${renderPlainLines(body, maxUnits)}</p>
+          <p data-layout-allow-safe-zone>${renderPlainLines(body, maxUnits)}</p>
         </div>
       </div>`);
       tweens.push(
@@ -496,17 +557,16 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
       );
     }
   } else if (kind === 'ending') {
-    const layout = titleLayout(headline, {
-      baseMaxUnits: 7.9,
-      baseMaxLines: 3,
-      compactMaxUnits: 9.5,
-      compactMaxLines: 3,
-      xsMaxUnits: 12.1,
+    const layout = pickTitleLayout(headline, {
+      base: { units: 8.4, font: 96, lh: 1.13, maxLines: 2 },
+      compact: { units: 10.2, font: 80, lh: 1.14, maxLines: 3 },
+      xs: { units: 12.6, font: 64, lh: 1.15 },
     });
+    const titleTop = centerTop(540, layout.height);
     const titleHtml = renderRichText(headline, layout.maxUnits, highlight);
-    markup.push(`      <div id="${p}-title" class="clip ending-title${layout.variant}" data-start="0" data-duration="${dAll}">
+    markup.push(`      <div id="${p}-title" class="clip ending-title${layout.variant}" style="top:${titleTop}px" data-start="0" data-duration="${dAll}">
         <div class="anim" id="${p}-title-anim">
-          <h1 class="headline">${titleHtml}</h1>
+          <h1 class="headline" data-layout-allow-safe-zone>${titleHtml}</h1>
         </div>
       </div>`);
     tweens.push(
@@ -515,12 +575,16 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
 
     if (body) {
       const units = visualUnits(body);
-      const bodyClass = units <= 33 ? '' : units <= 52 ? ' is-long' : ' is-xlong';
-      const maxUnits = units <= 33 ? 16.6 : units <= 52 ? 19.8 : 23.5;
+      const bodyClass = units <= 34 ? '' : units <= 52 ? ' is-long' : ' is-xlong';
+      const font = units <= 34 ? 44 : units <= 52 ? 36 : 31;
+      const lh = units <= 34 ? 1.45 : units <= 52 ? 1.42 : 1.4;
+      const maxUnits = units <= 34 ? 18.8 : units <= 52 ? 22.8 : 26.0;
+      const height = textBlockHeight(body, maxUnits, font, lh);
+      const bodyTop = Math.max(titleTop + layout.height + 56, centerTop(865, height));
       bodySel = `${p}-body-anim`;
-      markup.push(`      <div id="${p}-body" class="clip ending-body${bodyClass}" data-start="${bodyStart}" data-duration="${bodyDur}">
+      markup.push(`      <div id="${p}-body" class="clip ending-body${bodyClass}" style="top:${bodyTop}px" data-start="${bodyStart}" data-duration="${bodyDur}">
         <div class="anim" id="${bodySel}">
-          <p>${renderPlainLines(body, maxUnits)}</p>
+          <p data-layout-allow-safe-zone>${renderPlainLines(body, maxUnits)}</p>
         </div>
       </div>`);
       tweens.push(
@@ -537,12 +601,13 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
       language === 'en'
         ? isYoutube ? 'Like & Comment' : 'Like · Save · Share'
         : isYoutube ? '点赞 · 分享 · 评论' : '点赞 · 收藏 · 转发';
+    const followTop = centerTop(1040, 68);
     followSel = `${p}-follow-anim`;
-    markup.push(`      <div id="${p}-follow" class="clip follow-wrap" data-start="${followStart}" data-duration="${followDur}">
+    markup.push(`      <div id="${p}-follow" class="clip follow-wrap" style="top:${followTop}px" data-start="${followStart}" data-duration="${followDur}">
         <div class="anim" id="${followSel}">
           <div class="follow-row">
-            <span class="follow-pill">${followPill}</span>
-            <span class="follow-note">${followNote}</span>
+            <span class="follow-pill" data-layout-allow-safe-zone>${followPill}</span>
+            <span class="follow-note" data-layout-allow-safe-zone>${followNote}</span>
           </div>
         </div>
       </div>`);
@@ -552,25 +617,25 @@ function buildSceneHtml(item, palette, total, sceneCount, language = 'zh', platf
   } else {
     // point / data
     const isData = kind === 'data';
-    const layout = titleLayout(headline, {
-      baseMaxUnits: isData ? 9.2 : 8.5,
-      baseMaxLines: 3,
-      compactMaxUnits: 10.6,
-      compactMaxLines: isData ? 3 : 4,
-      xsMaxUnits: 13,
+    const layout = pickTitleLayout(headline, {
+      base: { units: isData ? 9.6 : 8.9, font: isData ? 82 : 88, lh: 1.14, maxLines: isData ? 2 : 3 },
+      compact: { units: isData ? 11.2 : 10.4, font: 74, lh: 1.15, maxLines: isData ? 3 : 4 },
+      xs: { units: 13.6, font: 60, lh: 1.15 },
     });
     const titleHtml = renderRichText(headline, layout.maxUnits, highlight);
     const focusWord = highlight || '';
-    const focusHtml =
-      isData && focusWord
-        ? `          <div class="focus-row"><span class="focus-dot"></span><span class="focus-word">${escapeHtml(focusWord)}</span></div>\n`
-        : '';
+    const hasFocus = isData && Boolean(focusWord);
+    const focusHtml = hasFocus
+      ? `          <div class="focus-row"><span class="focus-dot"></span><span class="focus-word" data-layout-allow-safe-zone>${escapeHtml(focusWord)}</span></div>\n`
+      : '';
+    const blockHeight = layout.height + (hasFocus ? 66 : 0);
+    const titleTop = centerTop(590, blockHeight);
     const classes = ['point-title', isData ? 'is-data' : '', ...layout.variant.trim().split(/\s+/).filter(Boolean)]
       .filter(Boolean)
       .join(' ');
-    markup.push(`      <div id="${p}-title" class="clip ${classes}" data-start="0" data-duration="${dAll}">
+    markup.push(`      <div id="${p}-title" class="clip ${classes}" style="top:${titleTop}px" data-start="0" data-duration="${dAll}">
         <div class="anim" id="${p}-title-anim">
-${focusHtml}          <h1 class="headline">${titleHtml}</h1>
+${focusHtml}          <h1 class="headline" data-layout-allow-safe-zone>${titleHtml}</h1>
         </div>
       </div>`);
     tweens.push(
@@ -580,12 +645,17 @@ ${focusHtml}          <h1 class="headline">${titleHtml}</h1>
     if (body) {
       const bodyUnits = visualUnits(body);
       const bodyClass = bodyUnits <= 29 ? '' : bodyUnits <= 52 ? ' is-long' : ' is-xlong';
-      const maxUnits = bodyUnits <= 29 ? 14.4 : bodyUnits <= 52 ? 17.3 : 20.5;
+      const font = bodyUnits <= 29 ? 46 : bodyUnits <= 52 ? 38 : 32;
+      const lh = bodyUnits <= 29 ? 1.4 : bodyUnits <= 52 ? 1.38 : 1.38;
+      const maxUnits = bodyUnits <= 29 ? 16.3 : bodyUnits <= 52 ? 19.8 : 23.5;
+      const lines = wrapUnits(body, maxUnits, false).length;
+      const height = Math.ceil(lines * font * lh + 58);
+      const bodyTop = Math.max(titleTop + blockHeight + 56, centerTop(1015, height));
       bodySel = `${p}-body-anim`;
-      markup.push(`      <div id="${p}-body" class="clip body-card-wrap${bodyClass}" data-start="${bodyStart}" data-duration="${bodyDur}">
+      markup.push(`      <div id="${p}-body" class="clip body-card-wrap${bodyClass}" style="top:${bodyTop}px" data-start="${bodyStart}" data-duration="${bodyDur}">
         <div class="anim" id="${bodySel}">
           <div class="body-card">
-            <p>${renderPlainLines(body, maxUnits)}</p>
+            <p data-layout-allow-safe-zone>${renderPlainLines(body, maxUnits)}</p>
           </div>
         </div>
       </div>`);
@@ -599,7 +669,7 @@ ${focusHtml}          <h1 class="headline">${titleHtml}</h1>
   const caption = pickCaptionClass(narration);
   markup.push(`      <div id="${p}-caption" class="clip caption-wrap" data-start="0" data-duration="${dAll}">
         <div class="anim" id="${p}-caption-anim">
-          <p class="caption ${caption.cls}">${renderPlainLines(narration, caption.maxUnits)}</p>
+          <p class="caption ${caption.cls}" data-layout-allow-safe-zone>${renderPlainLines(narration, caption.maxUnits)}</p>
         </div>
       </div>`);
   tweens.push(

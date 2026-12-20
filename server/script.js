@@ -1,4 +1,4 @@
-import { chat, webSearch } from './bl.js';
+import { chat, webSearch } from './llm.js';
 
 export const PLATFORMS = {
   xiaohongshu: {

@@ -1,0 +1,27 @@
+services:
+  news2frame:
+    build: .
+    image: news2frame:local
+    container_name: news2frame
+    ports:
+      - "8787:8787"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+    volumes:
+      - ./data:/app/data
+      - ./output:/app/output
+      # Optional: reuse a host Bailian CLI login (`bl auth login`).
+      # If the host folder does not exist, Docker creates it; you can also remove
+      # this mount and set DASHSCOPE_API_KEY in .env instead.
+      - ${HOME}/.bailian:/root/.bailian
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3

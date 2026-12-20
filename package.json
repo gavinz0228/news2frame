@@ -1,9 +1,9 @@
 {
   "name": "news2frame",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": false,
   "type": "module",
-  "description": "Aggregate global tech news and open-source AI updates, generate objective scripts and voiceover with Alibaba Cloud Bailian, and render vertical explainer videos with HyperFrames for Xiaohongshu, Douyin and YouTube Shorts.",
+  "description": "Aggregate global tech news and open-source AI updates, write objective bilingual scripts with a configurable LLM, narrate with a configurable TTS provider, and render vertical explainer videos with HyperFrames for Xiaohongshu, Douyin and YouTube Shorts.",
   "license": "MIT",
   "keywords": [
     "ai-news",
@@ -15,7 +15,11 @@
     "douyin",
     "youtube-shorts",
     "open-source-models",
-    "livebench"
+    "livebench",
+    "lmarena",
+    "openai",
+    "anthropic",
+    "ollama"
   ],
   "repository": {
     "type": "git",
@@ -24,7 +28,8 @@
   "homepage": "https://github.com/gavinz0228/news2frame#readme",
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
-    "dev": "node --env-file-if-exists=.env --watch server/index.js"
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "test": "node --test tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

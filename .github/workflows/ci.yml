@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install media and archive tools for tests
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg zip
+      - name: Run unit tests
+        run: npm test

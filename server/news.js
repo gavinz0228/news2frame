@@ -597,7 +597,7 @@ async function loadNews() {
     dateLabelEn: labelEn,
     dateISO: iso,
     updatedAt: new Date().toISOString(),
-    items: ordered,
+    items: withScores(ordered),
     sources: SOURCES.map(({ id, label, short }) => ({
       id,
       label,
@@ -608,6 +608,165 @@ async function loadNews() {
   };
 }
 
+const SOURCE_WEIGHTS = {
+  hftrend: 15,
+  hfblog: 14,
+  ollamagh: 14,
+  llamacpp: 14,
+  vllm: 14,
+  decoder: 11,
+  marktechpost: 10,
+  simonwillison: 12,
+  techcrunch: 11,
+  verge: 10,
+  arstechnica: 10,
+  wired: 10,
+  mittr: 10,
+  theregister: 9,
+  bbctech: 9,
+  '9to5mac': 8,
+  tomshardware: 8,
+  hackernews: 9,
+};
+
+const FOCUS_KEYWORDS = {
+  openSource: /\b(open[- ]?source|open[- ]weight|open[- ]weights|weights? released|apache 2|mit license|llama|qwen|deepseek|mistral|gemma|phi-|falcon|mixtral|olmo|smollm|hunyuan|kimi|glm)\b|开源|开放权重|权重/i,
+  local: /\b(local(?:ly)?|on[- ]device|offline|gguf|llama\.cpp|ollama|vllm|llama\.cpp|lm studio|lmstudio|quantiz\w*|q4_k_m|q8_0|edge ai|consumer gpu|mac(?:book)?|nvidia|rtx|apple silicon|m[1-4] (?:chip|max|ultra)|vram|self[- ]host\w*)\b|本地部署|本地运行|量化|离线/i,
+  benchmark: /\b(benchmark\w*|leaderboard\w*|eval\w*|score\w*|mmlu|gpqa|humaneval|swe[- ]?bench|livebench|lmarena|arena|elo|state[- ]of[- ]the[- ]art|sota|beats?|outperform\w*|ranks?\b|tops?\b)\b|跑分|榜单|评测|基准|得分/i,
+};
+
+const ACTION_RE = /\b(releas\w*|launch\w*|introduc\w*|unveil\w*|announc\w*|open[- ]?source\w*|publish\w*|update\w*|upgrad\w*|ship\w*|deploy\w*|benchmark\w*|beat\w*|outperform\w*|rank\w*|top(s|ped)?\b|raise\w*|partner\w*|acqui\w*|cut\w*|price\w*|availab\w*)\b|发布|推出|开源|上线|更新|升级|超越|登顶|第一|融资|收购/i;
+
+function clampScore(n) {
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+export function scoreNewsItem(item, now = Date.now()) {
+  if (!item || typeof item !== 'object') return { score: 0, reasons: [] };
+  const reasons = [];
+  let score = 0;
+  const text = `${item.title || ''} ${item.summary || ''}`;
+
+  // Freshness (max 30)
+  let freshness = 12;
+  if (item.publishedAt) {
+    const t = new Date(item.publishedAt).getTime();
+    if (Number.isFinite(t)) {
+      const ageH = Math.max(0, (now - t) / 3600000);
+      if (ageH <= 6) freshness = 30;
+      else if (ageH <= 18) freshness = 24;
+      else if (ageH <= 36) freshness = 17;
+      else if (ageH <= 72) freshness = 10;
+      else if (ageH <= 24 * 7) freshness = 5;
+      else freshness = 2;
+    }
+  }
+  score += freshness;
+  if (freshness >= 24) reasons.push('fresh');
+  else if (freshness <= 5) reasons.push('older');
+
+  // Source reliability/technical density (max 15)
+  const sourceWeight = SOURCE_WEIGHTS[item.sourceId] ?? 8;
+  score += sourceWeight;
+  if (sourceWeight >= 14) reasons.push('official/technical');
+
+  // Community heat (max 15)
+  const points = Number(item.hotValue) || 0;
+  const hotScore = points > 0 ? Math.min(15, Math.log10(points + 1) * 7.5) : 0;
+  score += hotScore;
+  if (hotScore >= 8) reasons.push('hot');
+
+  // Topic relevance: open models / local AI / benchmarks (max 30)
+  const categories = Array.isArray(item.categories) ? item.categories : [];
+  let topic = 0;
+  if (categories.includes('open') || FOCUS_KEYWORDS.openSource.test(text)) {
+    topic += 14;
+    reasons.push('open-models');
+  }
+  if (categories.includes('local') || FOCUS_KEYWORDS.local.test(text)) {
+    topic += 14;
+    reasons.push('local-ai');
+  }
+  if (categories.includes('benchmark') || FOCUS_KEYWORDS.benchmark.test(text)) {
+    topic += 10;
+    reasons.push('benchmarks');
+  }
+  if (categories.includes('ai')) topic += 6;
+  if (categories.includes('hardware')) topic += 3;
+  if (categories.includes('software')) topic += 2;
+  score += Math.min(30, topic);
+
+  // Short-video suitability (max 20, with penalties)
+  let suitability = 0;
+  const title = String(item.title || '').trim();
+  const summary = String(item.summary || '').trim();
+  if (title.length >= 24 && title.length <= 130) suitability += 6;
+  else if (title.length > 160) suitability -= 5;
+  if (summary.length >= 40) suitability += 6;
+  else if (summary.length >= 15) suitability += 3;
+  if (ACTION_RE.test(text)) {
+    suitability += 6;
+    reasons.push('event/news');
+  }
+  if (/[!！]{1,}|\b(you won'?t believe|insane|shocking|game[- ]changer|mind[- ]blowing|杀疯了|封神|炸裂|重磅)\b/i.test(title)) {
+    suitability -= 10;
+    reasons.push('hype-penalty');
+  }
+  if (/\b(deal|coupon|discount|sale|best .* deals?|review|hands[- ]on|how to watch|streaming guide|gift guide)\b/i.test(title)) {
+    suitability -= 15;
+    reasons.push('less newsy');
+  }
+  score += suitability;
+
+  return { score: clampScore(score), reasons: [...new Set(reasons)] };
+}
+
+function withScores(items, now = Date.now()) {
+  return (items || []).map((item) => {
+    const scored = scoreNewsItem(item, now);
+    return { ...item, score: scored.score, scoreReasons: scored.reasons };
+  });
+}
+
+export function filterNewsByTopicRules(items, { categories = [], keywords = '', minScore = 0 } = {}) {
+  const wantedCats = Array.isArray(categories)
+    ? categories.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+  const keywordList = String(keywords || '')
+    .split(/[,，;；\n]+/)
+    .map((word) => word.trim().toLowerCase())
+    .filter(Boolean);
+  return (items || []).filter((item) => {
+    if (Number(item.score ?? 0) < Number(minScore ?? 0)) return false;
+    const cats = Array.isArray(item.categories) ? item.categories : [];
+    if (wantedCats.length && !wantedCats.some((cat) => cats.includes(cat))) return false;
+    if (keywordList.length) {
+      const hay = `${item.title || ''} ${item.summary || ''}`.toLowerCase();
+      if (!keywordList.some((word) => hay.includes(word))) return false;
+    }
+    return true;
+  });
+}
+
+export function rankNews(items, rules = {}, limit = 0) {
+  const filtered = filterNewsByTopicRules(items, rules);
+  filtered.sort((a, b) => {
+    const diff = Number(b.score || 0) - Number(a.score || 0);
+    if (diff !== 0) return diff;
+    const ta = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+    const tb = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+    if (tb !== ta) return tb - ta;
+    return Number(b.hotValue || 0) - Number(a.hotValue || 0);
+  });
+  return limit > 0 ? filtered.slice(0, limit) : filtered;
+}
+
+export async function autoPickNews({ rules = {}, count = 3, force = false } = {}) {
+  const payload = await getNews({ force });
+  const picked = rankNews(payload.items || [], rules, Math.max(1, Math.min(10, Number(count) || 3)));
+  return { picked, payload };
+}
+
 export async function getNews({ force = false } = {}) {
   const now = Date.now();
   if (!force && cache.payload && now - cache.at < CACHE_TTL_MS) {
@@ -616,11 +775,12 @@ export async function getNews({ force = false } = {}) {
   try {
     const payload = await loadNews();
     if (!payload.items.length) throw new Error('All news sources returned no items');
+    payload.items = withScores(payload.items);
     cache = { at: now, payload };
     return payload;
   } catch (err) {
     if (cache.payload) {
-      return { ...cache.payload, stale: true, error: err.message };
+      return { ...cache.payload, items: withScores(cache.payload.items || []), stale: true, error: err.message };
     }
     throw err;
   }

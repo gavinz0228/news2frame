@@ -1,19 +1,43 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runCommand } from './proc.js';
-import { synthesizeSpeech, probeAudioDuration, listVoices } from './voice.js';
-import { buildTimeline, writeCompositionProject, FPS, HEIGHT, WIDTH } from './hyperframes.js';
-import { PLATFORMS, SCRIPT_LIMITS, normalizeHashtags } from './script.js';
+import { synthesizeSpeechDetailed, probeAudioDuration, listVoices, getTtsInfo } from './voice.js';
+import {
+  buildTimeline,
+  writeCompositionProject,
+  writeCoverProject,
+  resolveBrand,
+  FPS,
+  HEIGHT,
+  WIDTH,
+} from './hyperframes.js';
+import {
+  PLATFORMS,
+  SCRIPT_LIMITS,
+  MIDDLE_KINDS,
+  SCENE_KINDS,
+  normalizeHashtags,
+  buildVariants,
+  assessRisk,
+} from './script.js';
+import { fetchArticleMedia, assignSceneMedia } from './media.js';
+import { writeSrt } from './subtitles.js';
+import { ensureAudioAssets, mixBgmWithDucking } from './audio.js';
+import { DATA_DIR, getStoredSettings } from './settings.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 export const OUTPUT_DIR = path.join(ROOT, 'output');
+export const JOBS_DIR = path.join(DATA_DIR, 'jobs');
 const HYPERFRAMES_BIN = process.env.HYPERFRAMES_BIN || 'hyperframes';
 const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 const TTS_CONCURRENCY = 2;
+const BGM_PRESETS = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'];
 
 const jobs = new Map();
+const activeControls = new Map();
 
 function tx(language, zh, en) {
   return language === 'en' ? en : zh;
@@ -35,15 +59,29 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function persistJobSync(job) {
+  try {
+    fsSync.mkdirSync(JOBS_DIR, { recursive: true });
+    const file = path.join(JOBS_DIR, `${job.id}.json`);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fsSync.writeFileSync(tmp, JSON.stringify(job, null, 2), 'utf8');
+    fsSync.renameSync(tmp, file);
+  } catch (err) {
+    console.error('[job persist]', err.message);
+  }
+}
+
 function log(job, message) {
   job.logs.push({ time: nowIso(), message });
   if (job.logs.length > 200) job.logs.shift();
+  persistJobSync(job);
 }
 
 function setStep(job, step, progress, detail) {
   job.step = step;
-  if (progress !== undefined) job.progress = Math.max(job.progress, Math.min(99, Math.round(progress)));
+  if (progress !== undefined) job.progress = Math.max(job.progress, Math.min(100, Math.round(progress)));
   if (detail !== undefined) job.detail = detail;
+  persistJobSync(job);
 }
 
 function defaultBadge(kind, index, language) {
@@ -51,11 +89,17 @@ function defaultBadge(kind, index, language) {
     if (kind === 'hook') return 'Hot Topic';
     if (kind === 'ending') return 'Final Take';
     if (kind === 'data') return 'Key Fact';
+    if (kind === 'compare') return 'Comparison';
+    if (kind === 'timeline') return 'Timeline';
+    if (kind === 'quote') return 'In Quote';
     return `Point 0${index}`;
   }
   if (kind === 'hook') return '今日热点';
   if (kind === 'ending') return '写在最后';
   if (kind === 'data') return '关键信息';
+  if (kind === 'compare') return '对比';
+  if (kind === 'timeline') return '时间线';
+  if (kind === 'quote') return '观点';
   return `看点 0${index}`;
 }
 
@@ -66,7 +110,19 @@ function findHighlight(headline, rawHighlight) {
   return headline.slice(index, index + rawHighlight.length);
 }
 
-function sanitizeScriptInput(raw, news, language) {
+function sanitizeVariant(raw, fallback, limits, language) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const title = cleanString(src.title, limits.variantTitle, language === 'en') || fallback?.title || '';
+  const caption = cleanString(src.caption, limits.variantCaption, language === 'en') || fallback?.caption || '';
+  const tags = normalizeHashtags(src.hashtags).slice(0, limits.hashtags);
+  return {
+    title,
+    caption,
+    hashtags: tags.length ? tags : fallback?.hashtags || [],
+  };
+}
+
+function sanitizeScriptInput(raw, news, language, research) {
   const limits = SCRIPT_LIMITS[language] || SCRIPT_LIMITS.zh;
   const clean = (value, maxLength) => cleanString(value, maxLength, language === 'en');
   if (!raw || typeof raw !== 'object') {
@@ -79,6 +135,7 @@ function sanitizeScriptInput(raw, news, language) {
   if (rawScenes.length > 12) {
     throw new Error(tx(language, '场景数量不能超过 12 个', 'A script can contain at most 12 scenes'));
   }
+  const researchCount = Math.min(5, research.length);
 
   const scenes = rawScenes.map((scene, index) => {
     const narration = clean(scene?.narration, limits.narration);
@@ -93,14 +150,36 @@ function sanitizeScriptInput(raw, news, language) {
       clean(news.title, Math.min(limits.headline, 24));
     const body = clean(scene?.body, limits.body);
     const highlight = findHighlight(headline, clean(scene?.highlight, limits.highlight));
-    const kind = ['hook', 'point', 'data', 'ending'].includes(scene?.kind) ? scene.kind : 'point';
+    const rawKind = SCENE_KINDS.includes(scene?.kind) ? scene.kind : 'point';
+    const items = (Array.isArray(scene?.items) ? scene.items : Array.isArray(scene?.points) ? scene.points : [])
+      .map((item) => clean(item, limits.item))
+      .filter(Boolean)
+      .slice(0, limits.items);
+    const refs = (Array.isArray(scene?.refs) ? scene.refs : typeof scene?.refs === 'number' ? [scene.refs] : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= researchCount)
+      .filter((n, i, arr) => arr.indexOf(n) === i)
+      .slice(0, 3);
+    const narrationAlt = clean(scene?.narrationAlt, limits.narration);
+    const instruction = clean(scene?.instruction, 120);
+    const sceneRateRaw = Number(scene?.rate);
+    const sceneRate = Number.isFinite(sceneRateRaw) && sceneRateRaw > 0
+      ? Math.min(1.4, Math.max(0.7, Math.round(sceneRateRaw * 100) / 100))
+      : null;
+    const rawBadge = clean(scene?.badge, limits.badge);
     return {
-      kind,
-      badge: clean(scene?.badge, limits.badge) || defaultBadge(kind, index, language),
+      kind: rawKind,
+      badge: rawBadge,
       headline,
       body,
       highlight,
       narration,
+      items,
+      refs,
+      ...(narrationAlt ? { narrationAlt } : {}),
+      ...(instruction ? { instruction } : {}),
+      ...(sceneRate ? { rate: sceneRate } : {}),
+      _rawKind: rawKind,
     };
   });
 
@@ -110,18 +189,35 @@ function sanitizeScriptInput(raw, news, language) {
     scenes[0].kind = 'hook';
     scenes[scenes.length - 1].kind = 'ending';
     for (let i = 1; i < scenes.length - 1; i += 1) {
-      if (!['point', 'data'].includes(scenes[i].kind)) {
-        scenes[i].kind = i % 2 === 0 ? 'point' : 'data';
+      const scene = scenes[i];
+      if (!MIDDLE_KINDS.includes(scene.kind)) {
+        scene.kind = i % 2 === 0 ? 'point' : 'data';
       }
+      if (scene.kind === 'compare' && scene.items.length < 2) scene.kind = i % 2 === 0 ? 'point' : 'data';
+      if (scene.kind === 'timeline' && scene.items.length < 2) scene.kind = i % 2 === 0 ? 'point' : 'data';
+      if (scene.kind === 'compare') scene.items = scene.items.slice(0, 2);
+      if (scene.kind === 'timeline') scene.items = scene.items.slice(0, 4);
+      if (!['compare', 'timeline'].includes(scene.kind)) scene.items = [];
     }
   }
-  scenes.forEach((scene, index) => {
-    scene.badge = scene.badge || defaultBadge(scene.kind, index, language);
-  });
+  for (const scene of scenes) {
+    if (scene.kind === 'hook' || scene.kind === 'ending') scene.items = [];
+    if (scene.badge && scene._rawKind !== scene.kind) {
+      // If the LLM's requested layout was downgraded, replace a label that names the old layout.
+      const oldDefaults = [
+        defaultBadge(scene._rawKind, 0, language),
+        language === 'en' ? 'Comparison' : '对比',
+        language === 'en' ? 'Timeline' : '时间线',
+      ];
+      if (oldDefaults.includes(scene.badge)) scene.badge = '';
+    }
+    if (!scene.badge) scene.badge = defaultBadge(scene.kind, scenes.indexOf(scene), language);
+    if (Array.isArray(scene.items) && !scene.items.length) delete scene.items;
+    delete scene._rawKind;
+  }
 
   const hashtags = normalizeHashtags(raw.hashtags).slice(0, limits.hashtags);
-
-  return {
+  const base = {
     cover: scenes[0].headline,
     title: clean(raw.title, limits.title) || clean(news.title, limits.title),
     scenes,
@@ -129,9 +225,32 @@ function sanitizeScriptInput(raw, news, language) {
     hashtags,
     tips: clean(raw.tips, limits.tips),
   };
+  const fallbackVariants = buildVariants(base, language, limits);
+  const rawVariants = raw.variants && typeof raw.variants === 'object' ? raw.variants : {};
+  const variants = {};
+  for (const platformKey of ['xiaohongshu', 'douyin', 'youtube']) {
+    variants[platformKey] = sanitizeVariant(rawVariants[platformKey], fallbackVariants[platformKey], limits, language);
+  }
+  base.variants = variants;
+  const rawRisk = raw.risk && typeof raw.risk === 'object' ? raw.risk : null;
+  base.risk =
+    rawRisk && ['low', 'medium', 'high'].includes(rawRisk.level)
+      ? {
+          level: rawRisk.level,
+          flags: Array.isArray(rawRisk.flags) ? rawRisk.flags.map((flag) => cleanString(flag, 60)).filter(Boolean).slice(0, 8) : [],
+          note: cleanString(rawRisk.note, 240),
+        }
+      : assessRisk(news, base, language);
+  return base;
 }
 
-function sanitizeRenderPayload(body = {}) {
+function sanitizeBrandInput(raw, fallback) {
+  if (!raw || typeof raw !== 'object') return resolveBrand(fallback || {});
+  return resolveBrand({ ...(fallback || {}), ...raw });
+}
+
+export function sanitizeRenderPayload(body = {}) {
+  const stored = getStoredSettings();
   const language = body.language === 'en' ? 'en' : 'zh';
   const newsInput = body.news || {};
   const title = cleanString(newsInput.title, 160);
@@ -144,12 +263,12 @@ function sanitizeRenderPayload(body = {}) {
   };
   const platform = PLATFORMS[body.platform] ? body.platform : 'xiaohongshu';
   const voice = String(body.voice || '').trim();
-  if (!/^[A-Za-z0-9_.-]{2,80}$/.test(voice)) {
+  if (!/^[A-Za-z0-9_.:@+\-\u4e00-\u9fff ]{2,140}$/.test(voice)) {
     throw new Error(tx(language, '请选择有效的 TTS 音色', 'Please select a valid TTS voice'));
   }
   const rateRaw = Number(body.rate ?? 1);
   const rate = Number.isFinite(rateRaw) ? Math.min(1.4, Math.max(0.7, Math.round(rateRaw * 100) / 100)) : 1;
-  const script = sanitizeScriptInput(body.script, news, language);
+  const voiceLanguage = ['zh', 'en'].includes(body.voiceLanguage) ? body.voiceLanguage : language;
   const research = Array.isArray(body.research)
     ? body.research.slice(0, 5).map((item) => ({
         title: cleanString(item?.title, 160),
@@ -157,19 +276,142 @@ function sanitizeRenderPayload(body = {}) {
         url: cleanString(item?.url, 500),
       }))
     : [];
-  return { news, platform, voice, rate, script, research, language };
+  const script = sanitizeScriptInput(body.script, news, language, research);
+  const bilingual = Boolean(body.bilingual) || script.scenes.some((scene) => Boolean(scene.narrationAlt));
+  const audioInput = body.audio && typeof body.audio === 'object' ? body.audio : {};
+  const defaultBgm = stored.audio?.bgm || 'tech-pulse';
+  const bgm = BGM_PRESETS.includes(audioInput.bgm) ? audioInput.bgm : BGM_PRESETS.includes(defaultBgm) ? defaultBgm : 'none';
+  const sfx = audioInput.sfx === undefined ? stored.audio?.sfx !== false : Boolean(audioInput.sfx);
+  const volRaw = Number(audioInput.bgmVolume ?? stored.audio?.bgmVolume ?? 0.18);
+  const bgmVolume = Number.isFinite(volRaw) ? Math.min(0.45, Math.max(0.05, Math.round(volRaw * 100) / 100)) : 0.18;
+  const brand = sanitizeBrandInput(body.brand, stored.brand);
+  return {
+    news,
+    platform,
+    voice,
+    rate,
+    script,
+    research,
+    language,
+    voiceLanguage,
+    bilingual,
+    audio: { bgm, sfx, bgmVolume },
+    brand,
+    factChecked: Boolean(body.factChecked),
+  };
 }
+
+function serializeJob(job) {
+  return {
+    id: job.id,
+    type: 'render',
+    status: job.status,
+    step: job.step,
+    progress: job.progress,
+    detail: job.detail,
+    logs: job.logs,
+    error: job.error,
+    result: job.result,
+    createdAt: job.createdAt,
+    finishedAt: job.finishedAt,
+    news: job.news,
+    platform: job.platform,
+    platformLabel: job.platformLabel,
+    voice: job.voice,
+    rate: job.rate,
+    language: job.language,
+    voiceLanguage: job.voiceLanguage,
+    retryOf: job.retryOf || null,
+    cancelRequested: Boolean(job.cancelRequested),
+    payload: job.payload || null,
+  };
+}
+
+function jobSummary(job) {
+  if (job.result) {
+    return {
+      ...job.result,
+      result: job.result,
+      jobStatus: job.status,
+      step: job.step,
+      progress: job.progress,
+      detail: job.detail,
+      logs: job.logs,
+      error: job.error,
+      finishedAt: job.finishedAt,
+    };
+  }
+  return {
+    id: job.id,
+    createdAt: job.createdAt,
+    finishedAt: job.finishedAt,
+    status: job.status,
+    step: job.step,
+    progress: job.progress,
+    detail: job.detail,
+    logs: job.logs,
+    error: job.error,
+    news: job.news,
+    platform: job.platform,
+    platformLabel: job.platformLabel,
+    voice: job.voice,
+    rate: job.rate,
+    language: job.language,
+    voiceLanguage: job.voiceLanguage,
+    retryOf: job.retryOf || null,
+    cancelRequested: Boolean(job.cancelRequested),
+    result: job.result,
+    jobStatus: job.status,
+  };
+}
+
+function restorePersistedJobs() {
+  try {
+    if (!fsSync.existsSync(JOBS_DIR)) return;
+    const files = fsSync.readdirSync(JOBS_DIR).filter((name) => name.endsWith('.json'));
+    for (const file of files) {
+      try {
+        const raw = JSON.parse(fsSync.readFileSync(path.join(JOBS_DIR, file), 'utf8'));
+        if (!raw?.id) continue;
+        if (raw.status === 'running') {
+          raw.status = 'interrupted';
+          raw.step = 'interrupted';
+          raw.detail = raw.language === 'en' ? 'Server restarted — retry to run again' : '服务已重启，可点击重试继续渲染';
+          raw.error = raw.detail;
+          raw.finishedAt = raw.finishedAt || nowIso();
+          raw.logs = Array.isArray(raw.logs) ? raw.logs : [];
+          raw.logs.push({ time: nowIso(), message: raw.detail });
+        }
+        raw.logs = Array.isArray(raw.logs) ? raw.logs : [];
+        raw.progress = Number(raw.progress) || 0;
+        jobs.set(raw.id, raw);
+      } catch {
+        // ignore corrupted job file
+      }
+    }
+  } catch (err) {
+    console.error('[jobs restore]', err.message);
+  }
+}
+
+restorePersistedJobs();
 
 export function getJob(id) {
   return jobs.get(id) || null;
 }
 
-export function createJob(body) {
+export function getJobSummary(id) {
+  const job = jobs.get(id);
+  return job ? jobSummary(job) : null;
+}
+
+export function createJob(body, options = {}) {
   const payload = sanitizeRenderPayload(body);
-  const { language } = payload;
+  const { language, platform } = payload;
   const id = `n${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
   const job = {
     id,
+    type: 'render',
     status: 'running',
     step: 'prepare',
     progress: 2,
@@ -180,22 +422,112 @@ export function createJob(body) {
     createdAt: nowIso(),
     finishedAt: null,
     news: payload.news,
-    platform: payload.platform,
-    platformLabel: PLATFORMS[payload.platform].label,
+    platform,
+    platformLabel: PLATFORMS[platform].label,
     voice: payload.voice,
     rate: payload.rate,
     language,
+    voiceLanguage: payload.voiceLanguage,
+    retryOf: options.retryOf || null,
+    cancelRequested: false,
+    payload,
   };
+  const control = {
+    cancelled: false,
+    child: null,
+    cancel() {
+      this.cancelled = true;
+      try {
+        if (this.child) this.child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    },
+  };
+  activeControls.set(id, control);
   jobs.set(id, job);
   log(job, tx(language, `任务已创建：${payload.news.title}`, `Task created: ${payload.news.title}`));
-  runPipeline(job, payload).catch((err) => {
-    job.status = 'error';
-    job.step = 'error';
-    job.error = err?.message || tx(language, '未知错误', 'Unknown error');
-    job.finishedAt = nowIso();
-    log(job, tx(language, `生成失败：${job.error}`, `Generation failed: ${job.error}`));
-  });
+  persistJobSync(job);
+  runPipeline(job, payload, control)
+    .then(() => {
+      activeControls.delete(id);
+      persistJobSync(job);
+    })
+    .catch((err) => {
+      activeControls.delete(id);
+      const cancelled = err?.code === 'JOB_CANCELLED' || control.cancelled;
+      if (cancelled) {
+        job.status = 'cancelled';
+        job.step = 'cancelled';
+        job.error = tx(language, '任务已取消', 'Job cancelled');
+        job.detail = job.error;
+      } else {
+        job.status = 'error';
+        job.step = 'error';
+        job.error = err?.message || tx(language, '未知错误', 'Unknown error');
+        job.detail = job.error;
+      }
+      job.finishedAt = nowIso();
+      log(job, cancelled ? job.error : tx(language, `生成失败：${job.error}`, `Generation failed: ${job.error}`));
+      persistJobSync(job);
+    });
   return job;
+}
+
+export function cancelJob(id) {
+  const job = jobs.get(id);
+  if (!job) throw Object.assign(new Error('Job not found'), { status: 404 });
+  if (job.status !== 'running') return job;
+  job.cancelRequested = true;
+  log(job, tx(job.language, '已请求取消任务', 'Cancellation requested'));
+  activeControls.get(id)?.cancel();
+  persistJobSync(job);
+  return job;
+}
+
+export function retryJob(id) {
+  const original = jobs.get(id);
+  if (!original) throw Object.assign(new Error('Job not found'), { status: 404 });
+  if (!original.payload) {
+    throw Object.assign(new Error('This job does not have a saved payload to retry.'), { status: 400 });
+  }
+  if (original.status === 'running') {
+    throw Object.assign(new Error('Job is still running; cancel it before retrying.'), { status: 409 });
+  }
+  return createJob(original.payload, { retryOf: id });
+}
+
+function cancelError() {
+  return Object.assign(new Error('Cancelled'), { code: 'JOB_CANCELLED' });
+}
+
+function checkCancelled(control) {
+  if (control?.cancelled) throw cancelError();
+}
+
+async function runChecked(bin, args, control, options = {}) {
+  checkCancelled(control);
+  try {
+    return await runCommand(bin, args, {
+      ...options,
+      onSpawn: (child) => {
+        if (control) control.child = child;
+        options.onSpawn?.(child);
+        if (control?.cancelled) {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }
+      },
+    });
+  } catch (err) {
+    if (control?.cancelled) throw cancelError();
+    throw err;
+  } finally {
+    if (control) control.child = null;
+  }
 }
 
 async function pool(items, concurrency, worker) {
@@ -210,16 +542,38 @@ async function pool(items, concurrency, worker) {
   await Promise.all(runners);
 }
 
-async function runPipeline(job, payload) {
+function findVoiceMeta(voicesInfo, voice) {
+  if (!voicesInfo?.voices) return null;
+  return (
+    voicesInfo.voices.find((item) => item.id === voice) ||
+    voicesInfo.voices.find((item) => item.rawId === voice) ||
+    voicesInfo.voices.find((item) => item.id.endsWith(`::${voice}`)) ||
+    null
+  );
+}
+
+async function runPipeline(job, payload, control) {
   const startedAt = Date.now();
-  const { news, platform, voice, rate, script, research, language } = payload;
+  const { news, platform, voice, rate, script, research, language, voiceLanguage, bilingual, audio, brand, factChecked } = payload;
   const jobDir = path.join(OUTPUT_DIR, job.id);
   const projectDir = path.join(jobDir, 'project');
   const audioDir = path.join(projectDir, 'assets', 'audio');
+  const imagesDir = path.join(projectDir, 'assets', 'images');
+  const rawVideoPath = path.join(jobDir, 'video-raw.mp4');
   const videoPath = path.join(jobDir, 'video.mp4');
   const coverPath = path.join(jobDir, 'cover.jpg');
+  const srtPath = path.join(jobDir, 'subtitles.srt');
+  const publishPath = path.join(jobDir, 'publish.json');
 
   await fs.mkdir(audioDir, { recursive: true });
+  await fs.mkdir(imagesDir, { recursive: true });
+  checkCancelled(control);
+
+  // Start fetching article/research images in parallel with TTS.
+  const mediaPromise = fetchArticleMedia({ news, research, projectDir, max: 3 }).catch((err) => {
+    log(job, tx(language, `配图获取失败（将继续生成）：${err.message}`, `Image fetch failed (continuing without images): ${err.message}`));
+    return [];
+  });
 
   // 1. TTS per scene
   setStep(
@@ -232,27 +586,43 @@ async function runPipeline(job, payload) {
     job,
     tx(
       language,
-      `开始合成口播配音：${script.scenes.length} 段，音色 ${voice}，语速 ${rate}x`,
-      `Starting voiceover synthesis: ${script.scenes.length} scenes, voice ${voice}, speed ${rate}x`,
+      `开始合成口播配音：${script.scenes.length} 段，音色 ${voice}，语速 ${rate}x，配音语言 ${voiceLanguage}`,
+      `Starting voiceover synthesis: ${script.scenes.length} scenes, voice ${voice}, speed ${rate}x, voice language ${voiceLanguage}`,
     ),
   );
 
   const durations = new Array(script.scenes.length).fill(0);
+  const ttsResults = new Array(script.scenes.length).fill(null);
   let completed = 0;
   const audioPaths = script.scenes.map((_, index) => path.join(audioDir, `scene-${index}.mp3`));
 
   await pool(script.scenes, TTS_CONCURRENCY, async (scene, index) => {
+    checkCancelled(control);
     try {
-      await synthesizeSpeech({
+      const result = await synthesizeSpeechDetailed({
         text: scene.narration,
         voice,
-        rate,
+        rate: scene.rate || rate,
         out: audioPaths[index],
-        language,
+        language: voiceLanguage,
+        instruction: scene.instruction || '',
       });
+      checkCancelled(control);
+      ttsResults[index] = result;
+      if (result.fallbackUsed) {
+        log(
+          job,
+          tx(
+            language,
+            `第 ${index + 1} 段主 TTS（${result.primaryProvider}）失败，已回退到 ${result.provider}`,
+            `Scene ${index + 1} primary TTS (${result.primaryProvider}) failed; fell back to ${result.provider}`,
+          ),
+        );
+      }
       const duration = await probeAudioDuration(audioPaths[index]);
       durations[index] = duration;
     } catch (err) {
+      if (control.cancelled || err?.code === 'JOB_CANCELLED') throw cancelError();
       throw new Error(
         tx(
           language,
@@ -265,7 +635,7 @@ async function runPipeline(job, payload) {
     setStep(
       job,
       'tts',
-      10 + Math.round((30 * completed) / script.scenes.length),
+      10 + Math.round((26 * completed) / script.scenes.length),
       tx(language, `合成配音 ${completed}/${script.scenes.length}`, `Voiceover ${completed}/${script.scenes.length}`),
     );
     log(
@@ -277,15 +647,42 @@ async function runPipeline(job, payload) {
       ),
     );
   });
+  checkCancelled(control);
 
-  // 2. Timeline + HyperFrames project
+  const usedProviders = [...new Set(ttsResults.filter(Boolean).map((item) => item.provider))];
+  const fallbackUsed = ttsResults.some((item) => item?.fallbackUsed);
+  const ttsSummary = {
+    voice,
+    voiceLanguage,
+    providers: usedProviders,
+    fallbackUsed,
+    primaryProvider: ttsResults[0]?.primaryProvider || ttsResults[0]?.provider || null,
+  };
+
+  // 2. Media + timeline
   setStep(
     job,
     'compose',
-    46,
-    tx(language, '生成 HyperFrames 合成工程', 'Building HyperFrames composition'),
+    40,
+    tx(language, '获取配图并生成 HyperFrames 合成工程', 'Fetching media and building HyperFrames composition'),
   );
+  const images = await mediaPromise;
+  checkCancelled(control);
+  if (images.length) {
+    log(
+      job,
+      tx(
+        language,
+        `已获取 ${images.length} 张原文/来源配图并裁切为 1080×1920`,
+        `Prepared ${images.length} article/source images cropped to 1080×1920`,
+      ),
+    );
+  } else {
+    log(job, tx(language, '未找到可用配图，将使用渐变/网格背景', 'No usable article images found; using gradient/grid backgrounds'));
+  }
+
   const { total, timeline } = buildTimeline(script.scenes, durations);
+  assignSceneMedia(timeline, images);
   log(
     job,
     tx(
@@ -294,6 +691,30 @@ async function runPipeline(job, payload) {
       `Timeline ready: ${timeline.length} scenes, ~${total.toFixed(1)}s`,
     ),
   );
+
+  let audioAssets = null;
+  if (audio.bgm !== 'none' || audio.sfx) {
+    try {
+      audioAssets = await ensureAudioAssets();
+    } catch (err) {
+      log(job, tx(language, `音频素材生成失败（将跳过配乐/音效）：${err.message}`, `Audio asset generation failed (skipping BGM/SFX): ${err.message}`));
+      audioAssets = null;
+    }
+  }
+  const sfxIntroFile = audioAssets?.sfx?.intro?.file || audioAssets?.sfx?.intro || null;
+  const sfxWhooshFile = audioAssets?.sfx?.whoosh?.file || audioAssets?.sfx?.whoosh || null;
+  const sfxOption =
+    audio.sfx && sfxIntroFile && sfxWhooshFile
+      ? {
+          introFile: sfxIntroFile,
+          whooshFile: sfxWhooshFile,
+          introDuration: audioAssets?.sfx?.intro?.duration || 0.8,
+          whooshDuration: audioAssets?.sfx?.whoosh?.duration || 0.45,
+          introVolume: 0.5,
+          whooshVolume: 0.3,
+        }
+      : null;
+
   await writeCompositionProject({
     projectDir,
     jobId: job.id,
@@ -302,43 +723,73 @@ async function runPipeline(job, payload) {
     total,
     platform,
     language,
+    brand,
+    sfx: sfxOption,
   });
   log(
     job,
     tx(
       language,
-      '已写入 index.html、分场景合成文件、字体与音频资源',
-      'Wrote index.html, scene compositions, fonts and audio assets',
+      '已写入场景合成文件、字体、配图、音效与品牌样式',
+      'Wrote scene compositions, fonts, images, SFX, and brand styling',
     ),
   );
+  checkCancelled(control);
 
-  // 3. Render
-  setStep(
-    job,
-    'render',
-    52,
-    tx(language, 'HyperFrames 正在渲染视频', 'Rendering video with HyperFrames'),
-  );
+  // 3. Render main video
+  setStep(job, 'render', 52, tx(language, 'HyperFrames 正在渲染视频', 'Rendering video with HyperFrames'));
   log(job, tx(language, '开始渲染 1080×1920 竖屏 MP4…', 'Rendering 1080×1920 vertical MP4…'));
   const renderStarted = Date.now();
-  await runCommand(
+  await runChecked(
     HYPERFRAMES_BIN,
-    ['render', projectDir, '-o', videoPath, '--format', 'mp4', '--quality', 'looks', '--quiet', '--lint-verbose'],
+    ['render', projectDir, '-o', rawVideoPath, '--format', 'mp4', '--quality', 'looks', '--quiet', '--lint-verbose'],
+    control,
     { timeoutMs: 8 * 60 * 1000 },
   );
   const renderMs = Date.now() - renderStarted;
-  const videoStat = await fs.stat(videoPath).catch(() => null);
-  if (!videoStat || videoStat.size < 5000) {
+  checkCancelled(control);
+  const rawStat = await fs.stat(rawVideoPath).catch(() => null);
+  if (!rawStat || rawStat.size < 5000) {
     throw new Error(
       tx(language, '渲染完成但没有找到有效的视频文件', 'Render finished but no valid video file was produced'),
     );
   }
-  setStep(
-    job,
-    'render',
-    88,
-    tx(language, '渲染完成，正在提取封面', 'Render complete — extracting cover'),
-  );
+
+  // 3b. Mix BGM with sidechain ducking (voice stays in the rendered video track)
+  let bgmMixed = false;
+  const bgmEntry = audioAssets?.bgms?.find((item) => item.id === audio.bgm);
+  const bgmFile = bgmEntry?.file || null;
+  if (audio.bgm !== 'none' && bgmFile) {
+    setStep(job, 'audio', 86, tx(language, '混入背景音乐并自动压低', 'Mixing background music with automatic ducking'));
+    try {
+      await mixBgmWithDucking({
+        videoIn: rawVideoPath,
+        videoOut: videoPath,
+        bgmFile,
+        duration: total,
+        bgmVolume: audio.bgmVolume,
+      });
+      bgmMixed = true;
+      log(
+        job,
+        tx(
+          language,
+          `已混入背景音乐（${audio.bgm}，自动 ducking）`,
+          `Mixed background music (${audio.bgm}, automatic ducking)`,
+        ),
+      );
+    } catch (err) {
+      log(job, tx(language, `背景音乐混音失败（保留原声）：${err.message}`, `BGM mix failed (keeping voice audio only): ${err.message}`));
+    }
+  }
+  if (!bgmMixed) {
+    await fs.copyFile(rawVideoPath, videoPath);
+  }
+  await fs.rm(rawVideoPath, { force: true }).catch(() => {});
+  const videoStat = await fs.stat(videoPath).catch(() => null);
+  if (!videoStat || videoStat.size < 5000) {
+    throw new Error(tx(language, '渲染完成但没有找到有效的视频文件', 'Render finished but no valid video file was produced'));
+  }
   log(
     job,
     tx(
@@ -347,33 +798,72 @@ async function runPipeline(job, payload) {
       `Video rendered (${(videoStat.size / 1024 / 1024).toFixed(2)} MB in ${(renderMs / 1000).toFixed(1)}s)`,
     ),
   );
+  checkCancelled(control);
 
-  // 4. Cover + metadata
-  setStep(
-    job,
-    'finalize',
-    94,
-    tx(language, '提取封面并保存作品信息', 'Extracting cover and saving metadata'),
-  );
-  const coverTime = Math.min(0.8, Math.max(0.1, timeline[0].start + 0.6));
+  // 4. Auto-designed cover
+  setStep(job, 'finalize', 90, tx(language, '生成设计封面与字幕', 'Generating designed cover and subtitles'));
   let hasCover = false;
+  const coverDir = path.join(jobDir, 'cover-project');
+  const tmpCoverMp4 = path.join(jobDir, 'tmp', 'cover.mp4');
   try {
-    await runCommand(
+    await fs.mkdir(path.dirname(tmpCoverMp4), { recursive: true });
+    await writeCoverProject({
+      projectDir: coverDir,
+      title: script.cover || script.scenes[0]?.headline || script.title,
+      subtitle: script.title,
+      badge: script.scenes[0]?.badge || '',
+      language,
+      platform,
+      brand,
+      highlight: script.scenes[0]?.highlight || '',
+      image: images[0] ? { srcFile: images[0].srcFile, credit: images[0].credit } : null,
+    });
+    await runChecked(
+      HYPERFRAMES_BIN,
+      ['render', coverDir, '-o', tmpCoverMp4, '--format', 'mp4', '--quality', 'looks', '--quiet'],
+      control,
+      { timeoutMs: 120000 },
+    );
+    await runChecked(
       FFMPEG_BIN,
-      ['-y', '-ss', coverTime.toFixed(2), '-i', videoPath, '-frames:v', '1', '-q:v', '2', coverPath],
+      ['-y', '-ss', '0.25', '-i', tmpCoverMp4, '-frames:v', '1', '-q:v', '2', coverPath],
+      control,
       { timeoutMs: 45000 },
     );
     const coverStat = await fs.stat(coverPath);
     hasCover = coverStat.size > 1000;
+    if (hasCover) log(job, tx(language, '已生成自动排版封面图', 'Generated typeset cover image'));
   } catch (err) {
-    log(
-      job,
-      tx(
-        language,
-        `封面提取失败（不影响视频）：${err.message}`,
-        `Cover extraction failed (video is unaffected): ${err.message}`,
-      ),
-    );
+    if (err?.code === 'JOB_CANCELLED' || control.cancelled) throw cancelError();
+    log(job, tx(language, `设计封面生成失败（改用视频截帧）：${err.message}`, `Designed cover failed (falling back to video frame): ${err.message}`));
+  } finally {
+    await fs.rm(tmpCoverMp4, { force: true }).catch(() => {});
+  }
+  if (!hasCover) {
+    const coverTime = Math.min(0.8, Math.max(0.1, timeline[0].start + 0.6));
+    try {
+      await runChecked(
+        FFMPEG_BIN,
+        ['-y', '-ss', coverTime.toFixed(2), '-i', videoPath, '-frames:v', '1', '-q:v', '2', coverPath],
+        control,
+        { timeoutMs: 45000 },
+      );
+      const coverStat = await fs.stat(coverPath);
+      hasCover = coverStat.size > 1000;
+    } catch (err) {
+      if (err?.code === 'JOB_CANCELLED' || control.cancelled) throw cancelError();
+      log(job, tx(language, `封面提取失败（不影响视频）：${err.message}`, `Cover extraction failed (video is unaffected): ${err.message}`));
+    }
+  }
+  checkCancelled(control);
+
+  // 5. SRT subtitles + publish metadata
+  const hasAlt = bilingual && script.scenes.some((scene) => scene.narrationAlt);
+  try {
+    await writeSrt(timeline, srtPath, { bilingual: hasAlt });
+    log(job, tx(language, '已导出逐句 SRT 字幕', 'Exported sentence-level SRT subtitles'));
+  } catch (err) {
+    log(job, tx(language, `SRT 字幕生成失败：${err.message}`, `SRT export failed: ${err.message}`));
   }
 
   let voicesInfo = null;
@@ -382,7 +872,32 @@ async function runPipeline(job, payload) {
   } catch {
     voicesInfo = null;
   }
-  const voiceMeta = voicesInfo?.voices?.find((item) => item.id === voice) || null;
+  const voiceMeta = findVoiceMeta(voicesInfo, voice);
+
+  const sources = research.map((item, index) => ({
+    ...item,
+    index: index + 1,
+    usedInScenes: timeline.filter((entry) => (entry.scene.refs || []).includes(index + 1)).map((entry) => entry.index + 1),
+  }));
+  const publish = {
+    primary: {
+      title: script.title,
+      caption: script.caption,
+      hashtags: script.hashtags,
+      tips: script.tips,
+    },
+    platforms: script.variants || {},
+    sources,
+    risk: script.risk || null,
+    factChecked,
+    language,
+    generatedAt: nowIso(),
+  };
+  try {
+    await fs.writeFile(publishPath, JSON.stringify(publish, null, 2), 'utf8');
+  } catch (err) {
+    log(job, tx(language, `发布信息保存失败：${err.message}`, `Publish metadata save failed: ${err.message}`));
+  }
 
   const meta = {
     id: job.id,
@@ -390,6 +905,8 @@ async function runPipeline(job, payload) {
     finishedAt: nowIso(),
     status: 'done',
     language,
+    voiceLanguage,
+    bilingual: hasAlt,
     news,
     platform,
     platformLabel: PLATFORMS[platform].label,
@@ -399,14 +916,40 @@ async function runPipeline(job, payload) {
       desc: voiceMeta?.desc || '',
       chinese: Boolean(voiceMeta?.chinese),
       english: Boolean(voiceMeta?.english),
+      cloned: Boolean(voiceMeta?.cloned),
+      provider: ttsSummary.primaryProvider,
+      providersUsed: usedProviders,
+      fallbackUsed,
     },
     rate,
     script,
     research,
+    media: images.map((image) => ({
+      src: image.src,
+      credit: image.credit,
+      pageUrl: image.pageUrl,
+    })),
+    audio: {
+      bgm: audio.bgm,
+      bgmMixed,
+      sfx: Boolean(sfxOption),
+      bgmVolume: audio.bgmVolume,
+    },
+    brand,
+    risk: script.risk || null,
+    factChecked,
+    publish,
+    subtitles: {
+      file: 'subtitles.srt',
+      url: `/output/${job.id}/subtitles.srt`,
+      bilingual: hasAlt,
+    },
     video: {
       file: 'video.mp4',
       url: `/output/${job.id}/video.mp4`,
       coverUrl: hasCover ? `/output/${job.id}/cover.jpg` : null,
+      subtitlesUrl: `/output/${job.id}/subtitles.srt`,
+      publishUrl: `/output/${job.id}/publish.json`,
       width: WIDTH,
       height: HEIGHT,
       fps: FPS,
@@ -422,9 +965,16 @@ async function runPipeline(job, payload) {
       voiceDuration: item.voiceDuration,
       headline: item.scene.headline,
       narration: item.scene.narration,
+      narrationAlt: item.scene.narrationAlt || null,
+      instruction: item.scene.instruction || null,
+      rate: item.scene.rate || null,
+      refs: item.scene.refs || [],
+      media: item.media ? { src: item.media.src, credit: item.media.credit } : null,
     })),
+    tts: ttsSummary,
     projectPath: projectDir,
     projectRelative: path.relative(ROOT, projectDir),
+    coverProjectRelative: path.relative(ROOT, coverDir),
   };
 
   await fs.writeFile(path.join(jobDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
@@ -438,7 +988,10 @@ async function runPipeline(job, payload) {
     ...meta,
     videoUrl: meta.video.url,
     coverUrl: meta.video.coverUrl,
+    subtitlesUrl: meta.video.subtitlesUrl,
+    publishUrl: meta.video.publishUrl,
     downloadUrl: `${meta.video.url}?download=1`,
+    bundleUrl: `/output/${job.id}/bundle.zip`,
     duration: total,
     sizeBytes: videoStat.size,
     elapsedSeconds: Math.round((Date.now() - startedAt) / 1000),
@@ -462,6 +1015,9 @@ export async function listOutputs(limit = 12) {
         ...meta,
         videoUrl: `/output/${entry.name}/video.mp4`,
         coverUrl: meta.video?.coverUrl || null,
+        subtitlesUrl: `/output/${entry.name}/subtitles.srt`,
+        publishUrl: `/output/${entry.name}/publish.json`,
+        bundleUrl: `/output/${entry.name}/bundle.zip`,
         downloadUrl: `/output/${entry.name}/video.mp4?download=1`,
         duration: meta.video?.duration || 0,
         sizeBytes: meta.video?.sizeBytes || 0,
@@ -472,4 +1028,196 @@ export async function listOutputs(limit = 12) {
   }
   metas.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return metas.slice(0, limit);
+}
+
+export async function listJobs(limit = 30) {
+  const list = [...jobs.values()].map(jobSummary);
+  const knownIds = new Set(list.map((item) => item.id));
+  try {
+    const outputs = await listOutputs(Math.max(limit, 30));
+    for (const meta of outputs) {
+      if (knownIds.has(meta.id)) continue;
+      list.push({
+        ...meta,
+        jobStatus: meta.status || 'done',
+        status: meta.status || 'done',
+        progress: 100,
+        step: 'done',
+      });
+    }
+  } catch {
+    // ignore
+  }
+  list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return list.slice(0, limit);
+}
+
+function walkSizeSync(dir) {
+  let total = 0;
+  try {
+    for (const entry of fsSync.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) total += walkSizeSync(full);
+      else {
+        try {
+          total += fsSync.statSync(full).size;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore missing dir
+  }
+  return total;
+}
+
+export async function getStorageInfo() {
+  let outputCount = 0;
+  try {
+    const entries = await fs.readdir(OUTPUT_DIR, { withFileTypes: true });
+    outputCount = entries.filter((entry) => entry.isDirectory()).length;
+  } catch {
+    outputCount = 0;
+  }
+  const jobCount = jobs.size;
+  const keep = getStoredSettings().outputs.keep;
+  return {
+    outputsCount: outputCount,
+    jobsCount: jobCount,
+    outputsBytes: walkSizeSync(OUTPUT_DIR),
+    dataBytes: walkSizeSync(DATA_DIR),
+    keep,
+  };
+}
+
+export async function cleanupOutputs({ keep } = {}) {
+  const keepCountRaw = Number(keep ?? getStoredSettings().outputs.keep);
+  const keepCount = Number.isFinite(keepCountRaw) ? Math.max(1, Math.min(200, Math.round(keepCountRaw))) : 12;
+  let entries = [];
+  try {
+    entries = await fs.readdir(OUTPUT_DIR, { withFileTypes: true });
+  } catch {
+    return { kept: [], removed: [], freedBytes: 0, keep: keepCount };
+  }
+  const dirs = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(OUTPUT_DIR, entry.name);
+    let createdAt = '';
+    try {
+      const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+      createdAt = String(meta.createdAt || meta.finishedAt || '');
+    } catch {
+      const stat = await fs.stat(dir).catch(() => null);
+      createdAt = stat ? stat.mtime.toISOString() : '';
+    }
+    const active = jobs.get(entry.name)?.status === 'running';
+    dirs.push({ name: entry.name, dir, createdAt, active });
+  }
+  dirs.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const kept = [];
+  const removed = [];
+  let freedBytes = 0;
+  let keptNonActive = 0;
+  for (const item of dirs) {
+    if (item.active) {
+      kept.push(item.name);
+      continue;
+    }
+    if (keptNonActive < keepCount) {
+      keptNonActive += 1;
+      kept.push(item.name);
+      continue;
+    }
+    const bytes = walkSizeSync(item.dir);
+    await fs.rm(item.dir, { recursive: true, force: true });
+    removed.push(item.name);
+    freedBytes += bytes;
+    jobs.delete(item.name);
+    try {
+      await fs.rm(path.join(JOBS_DIR, `${item.name}.json`), { force: true });
+    } catch {
+      // ignore
+    }
+  }
+  await fs.rm(path.join(DATA_DIR, 'tmp'), { recursive: true, force: true }).catch(() => {});
+  return { kept, removed, freedBytes, keep: keepCount };
+}
+
+export async function exportJobBundle(id) {
+  const jobDir = path.join(OUTPUT_DIR, id);
+  const metaPath = path.join(jobDir, 'meta.json');
+  let meta;
+  try {
+    meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
+  } catch {
+    throw Object.assign(new Error('Render output not found'), { status: 404 });
+  }
+  const files = ['video.mp4', 'cover.jpg', 'subtitles.srt', 'publish.json'];
+  const available = [];
+  for (const file of files) {
+    try {
+      const stat = await fs.stat(path.join(jobDir, file));
+      if (stat.size > 0) available.push(file);
+    } catch {
+      // missing optional file
+    }
+  }
+  if (!available.includes('video.mp4')) {
+    throw Object.assign(new Error('Video file is missing'), { status: 404 });
+  }
+  if (!available.includes('publish.json')) {
+    const publish = {
+      primary: { title: meta.script?.title || '', caption: meta.script?.caption || '', hashtags: meta.script?.hashtags || [], tips: meta.script?.tips || '' },
+      platforms: meta.publish?.platforms || meta.script?.variants || {},
+      sources: meta.research || [],
+      risk: meta.risk || null,
+      factChecked: Boolean(meta.factChecked),
+      language: meta.language || 'en',
+      generatedAt: new Date().toISOString(),
+    };
+    await fs.writeFile(path.join(jobDir, 'publish.json'), JSON.stringify(publish, null, 2), 'utf8');
+    available.push('publish.json');
+  }
+  if (!available.includes('subtitles.srt') && meta.timeline?.length) {
+    try {
+      const timeline = meta.timeline.map((item) => ({
+        index: item.index,
+        start: item.start,
+        voiceStart: Number((item.start + 0.15).toFixed(2)),
+        voiceDuration: item.voiceDuration,
+        scene: {
+          narration: item.narration,
+          narrationAlt: item.narrationAlt,
+        },
+      }));
+      await writeSrt(timeline, path.join(jobDir, 'subtitles.srt'), { bilingual: Boolean(meta.bilingual) });
+      available.push('subtitles.srt');
+    } catch {
+      // optional
+    }
+  }
+  const zipPath = path.join(jobDir, 'bundle.zip');
+  await fs.rm(zipPath, { force: true }).catch(() => {});
+  try {
+    await runCommand('zip', ['-j', '-q', zipPath, ...available.map((file) => path.join(jobDir, file))], {
+      timeoutMs: 60000,
+    });
+  } catch (err) {
+    throw Object.assign(
+      new Error(`Could not create zip bundle (is the "zip" command installed?): ${err.message}`),
+      { status: 500 },
+    );
+  }
+  const stat = await fs.stat(zipPath).catch(() => null);
+  if (!stat || stat.size < 100) throw Object.assign(new Error('Bundle zip was not created'), { status: 500 });
+  return {
+    id,
+    files: available,
+    bundleFile: 'bundle.zip',
+    bundleUrl: `/output/${id}/bundle.zip`,
+    sizeBytes: stat.size,
+    meta,
+  };
 }

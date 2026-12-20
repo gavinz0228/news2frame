@@ -1,48 +1,90 @@
 # News2Frame
 
-News2Frame turns same-day global tech news and open-source AI updates into 1080×1920 vertical explainer videos for Xiaohongshu, Douyin, and YouTube Shorts.
+News2Frame is a local web app that turns same-day global tech reporting into 1080×1920 vertical explainer videos for Xiaohongshu, Douyin, and YouTube Shorts. It aggregates 18 public news and open-source AI sources, scores and filters them, loads live model leaderboards and Hugging Face model cards, writes an objective script with a configurable LLM, narrates it with a configurable TTS provider, and renders the video with [HyperFrames](https://github.com/heygen-com/hyperframes).
 
-It aggregates 18 public news and open-source AI sources plus the LiveBench LLM leaderboard, uses a configurable LLM provider to research and write a factual script in English or Chinese, synthesizes per-scene voiceover with Bailian TTS, and builds and renders a HyperFrames project as an MP4 with cover image and publishing copy.
-
-The web interface is bilingual: English by default, with a Chinese toggle.
+The UI is bilingual Chinese / English with **English as the default** and a persisted toggle. Scripts follow a plain, fact-first newsroom style: clickbait, internet slang, emoji, exclamation stacking, and AI-style filler are blocked by prompts, a post-generation tone checker, and deterministic cleanup.
 
 ## Features
 
-- **News aggregation**: 18 public sources — TechCrunch, The Verge, Ars Technica, BBC Technology, WIRED, MIT Technology Review, The Register, 9to5Mac, Tom's Hardware, Hacker News (Algolia), plus Hugging Face Blog, Hugging Face Trending Models (API), The Decoder, MarkTechPost, Simon Willison, Ollama Releases, llama.cpp Releases, and vLLM Releases. Standard feeds keep items from the last 72 hours; Hugging Face Blog uses a 7-day window to include lower-frequency technical posts. Shopping, deal, and review posts are filtered out; duplicates are removed; items are interleaved across sources; results are cached for 5 minutes and can be force-refreshed.
-- **Topic filters**: keyword-based, multi-label classification into Open Models, Benchmarks, Local AI, AI, Hardware, Software & Security, Business, and Science. A single item can belong to more than one category. Includes title/summary search and paginated expansion.
-- **LiveBench LLM leaderboard**: discovers the latest LiveBench release, loads its `table.csv` and `categories.json`, computes an overall score using the official category weights, and displays the top 15 models with overall and per-category scores (Long Agentic, Reasoning, Coding, Browser, Data Analysis, Research, Design). Supports manual refresh, bilingual headers, 30-minute in-memory caching, disk caching, and stale fallback.
-- **Bilingual UI**: top-bar **Chinese / EN** switch; all UI labels, states, logs, errors, dates, and voice names are localized. The choice is stored in local storage. New scripts and voiceover use the current interface language. Chinese mode lists 16 Chinese-capable voices; English mode lists English-only voices first (Emily, Eric, Abby, Andy) plus bilingual voices.
-- **Configurable LLM providers**: script writing works with OpenAI, OpenRouter, DeepSeek, Anthropic Claude, any custom OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM, proxies, etc.), or Alibaba Cloud Bailian (default), selected through environment variables or `.env`. Research uses `bl search web --mode mcp` when the Bailian provider (or `WEB_SEARCH_PROVIDER=bailian`) is selected; for other providers, research is skipped by default.
-- **Objective script generation**: structured JSON scripts with post title, opening, point/data scenes, ending, caption, hashtags, and publishing tip. Prompts in both languages require an objective, plain, fact-first newsroom style and prohibit internet slang, clickbait, emoji, exclamation stacking, and AI-style filler. A tone checker retries with feedback when violations are detected and falls back to deterministic cleanup.
-- **Duration-aware narration**: narration length per scene is calculated from the target duration, scene count, and fixed pauses so the final video stays near the selected 30 / 45 / 60 second target.
-- **TTS voiceover**: uses `bl speech synthesize` with Bailian voices (default model `qwen-audio-3.1-tts-flash`). Supports voice previews with per-voice/rate/language caching and 0.8x–1.2x speaking speed.
-- **HyperFrames vertical composition**: generates one sub-composition per scene with timing aligned to each TTS clip. The layout uses an 856 px content column, large adaptive typography, vertically balanced main content blocks, subtitles anchored near 80% height, and a progress bar below them so the frame is filled while leaving room for platform controls. Bundled Noto Sans SC fonts and GSAP, three visual themes (Xiaohongshu, Douyin, YouTube Shorts), mixed Chinese/English line wrapping that keeps Latin words intact, per-scene subtitles, scene counter, entrance animations, breathing pulses, and a closing hold. The ending call-to-action adapts per platform: follow/save on Xiaohongshu and Douyin, Subscribe on YouTube Shorts.
-- **Publishing output**: renders H.264 + AAC MP4 at 1080×1920 / 30 fps, extracts a JPG cover, keeps the editable HyperFrames project, supports one-click copy of title + caption + hashtags, lists research sources, and shows recent renders.
+### News, scoring, and topic rules
+
+- **18 sources**: TechCrunch, The Verge, Ars Technica, BBC Technology, WIRED, MIT Technology Review, The Register, 9to5Mac, Tom's Hardware, Hacker News (Algolia), Hugging Face Blog, Hugging Face Trending Models API, The Decoder, MarkTechPost, Simon Willison, Ollama Releases, llama.cpp Releases, and vLLM Releases. Standard feeds cover 72 hours; Hugging Face Blog uses a 7-day window. Deals, shopping, and duplicate posts are filtered.
+- **Topic score (0–100)**: freshness, source type, community heat, open-model/local-AI/benchmark relevance, and short-video suitability, with penalties for hype and deals. News can be sorted by Recommended or Latest; scores and reasons are returned with every item.
+- **Categories and search**: multi-label Open Models, Benchmarks, Local AI, AI, Hardware, Software & Security, Business, Science; title/summary search; pagination.
+- **Topic rules and auto-pick**: categories (any-match), keywords (any-match), and minimum score are used by Auto-pick & generate and the daily schedule. `POST /api/news/auto-pick` returns matching ranked stories.
+
+### Leaderboards and open-model cards
+
+- **Five leaderboard sources** in a tabbed panel: LiveBench, LMArena (public Hugging Face leaderboard dataset), Artificial Analysis, SWE-bench, and OpenCompass (best-effort; shows unavailable if unreachable). Each source has its own cache, error isolation, and stale fallback.
+- **LiveBench history**: recent releases are compared in a top-model score history strip alongside per-category score columns.
+- **Hugging Face model info card** (for trending model stories and in a dedicated panel): parameters, license, context length, pipeline, base models, GGUF/quantization formats, VRAM estimates for FP16 / Q8_0 / Q4_K_M, downloads, likes, and locally recorded download snapshots.
+
+### Scripts, LLM providers, citations, and risk
+
+- **Swappable LLM layer**: OpenAI, OpenRouter, DeepSeek, Anthropic Claude, Google Gemini, xAI Grok, Groq, Mistral, local Ollama, any custom OpenAI-compatible endpoint, or Alibaba Cloud Bailian. Configure in the web Settings panel or via environment variables.
+- **Web research**: `auto` (provider-native when available), `none`, Bailian MCP search, OpenAI native web search, Anthropic native web search, or the OpenRouter web plugin. Research failures are non-fatal and recorded in `meta.researchError`.
+- **Structured scripts**: post title, scenes, caption, hashtags, publishing tip, and platform-specific variants for Xiaohongshu, Douyin, and YouTube Shorts. Narration budgets scale with the selected 30/45/60 second target.
+- **Tone checker**: blocks fixed Chinese and English hype/slang/AI phrases (`姐妹们`, `谁懂啊`, `杀疯了`, `重磅`, `you won't believe`, `game-changer`, `mind-blowing`, `in conclusion`, etc.), emoji, and exclamation violations across all fields and variants; retries with specific feedback up to 3 times, then applies deterministic cleanup.
+- **Templates**: seven editable scene layouts — `hook`, `point`, `data` (metric card), `compare` (two A/B cards from `items`), `timeline` (3–4 numbered steps), `quote` (quote card + attribution), and `ending`.
+- **Citations**: numbered research notes `[1]…[5]`; scenes store `refs` to the sources they used. The editor shows linked sources under each scene; the result view shows sources and the scenes that used them.
+- **Risk flag**: scans story/script for politics/policy, conflict, legal/crime, security/privacy, health, and finance/labor topics → `low` / `medium` / `high` with flags and a review note. It is a review prompt, not moderation.
+- **Fact-check gate**: rendering stays disabled until the confirmation checkbox is ticked; the boolean is stored in metadata and `publish.json`.
+- **Bilingual subtitles**: optional translation of narration into the other language; both lines appear in captions and SRT. If translation fails, the script is still returned with a notice.
+- **Voiceover language** is independent of the script/screen language.
+- **Per-scene voice control**: each scene has optional tone/instruction guidance and a per-scene speed override passed to the TTS provider. In the script editor, **Audition scene** / **Re-record scene** synthesize that scene fresh with the selected voice and play it back, so you can check delivery before rendering.
+
+### TTS providers, voices, and cloning
+
+- **Eight TTS providers**: OpenAI TTS, ElevenLabs, Edge TTS (local CLI), Fish Audio, Piper (local CLI), CosyVoice (local OpenAI-compatible server), local OpenAI-compatible TTS, and Alibaba Cloud Bailian (default).
+- **Unified catalog**: voice IDs are namespaced as `provider::id`, with `chinese`/`english` flags, per-voice/rate/language cached previews, and 0.8x–1.2x speed.
+- **Fallback chain**: on a primary TTS failure, the configured fallback provider/voice is tried; job logs and metadata record `fallbackUsed`, `primaryProvider`, and providers used.
+- **Voice cloning from reference audio** (Settings → TTS, `POST /api/voices/clone`): Bailian (`bl speech voice clone`), ElevenLabs (`/v1/voices/add`), Fish Audio (`/model`), and local/CosyVoice servers exposing `/audio/voices/clone` (with fallback paths). Clones live in `data/custom-voices.json` and appear as `clone::<id>`.
+
+### Video, images, captions, and audio
+
+- **Filled 1080×1920 layout**: 856 px content column, adaptive typography, vertically balanced blocks, safe-zone-aware header, captions near 80% height, progress bar below them, brand footer at the bottom. Mixed CJK/Latin wrapping keeps Latin words intact.
+- **Real article media**: article `og:image` / `twitter:image` / `link rel=image_src` and research-page images are downloaded, cropped to 1080×1920 with ffmpeg, placed behind scenes with a readability shade, and credited on screen (`Image: Source`). Hook and ending use the main article image; middle scenes use extra research images when present. Without images, the gradient/grid design is used.
+- **Karaoke and bilingual captions**: narration is split into sentence segments highlighted in sync with voiceover timing; bilingual mode adds the translated line below and marks the caption as a captions track.
+- **Branding**: accent/secondary colors, sans or serif heading font, logo text, and watermark are written into every scene and the cover. Empty colors keep the platform palette.
+- **Procedural audio**: three original BGM beds (`tech-pulse`, `calm-pad`, `minimal-beat`) and two SFX (`intro` chime, `whoosh`) are synthesized locally with Node DSP + ffmpeg, cached in `data/audio/`. BGM is mixed under voiceover with `ffmpeg sidechaincompress` ducking; SFX are HyperFrames audio clips.
+- **Auto-designed cover**: a dedicated HyperFrames cover project composes headline, post title, badge, platform tag, brand mark, watermark, and article photo, then extracts `cover.jpg` (fallback: opening video frame).
+- **Exports**: MP4 (H.264/AAC), designed cover JPG, sentence-level SRT, `publish.json` (primary copy, platform variants, sources + scenes, risk, fact check), and a one-click zip bundle.
+
+### Queue, automation, settings, and storage
+
+- **Batch generation**: multi-select cards in batch mode; batch items run sequentially (script → render → wait) with per-item state and linked jobs. Manual batches use the current studio config.
+- **Auto-pick & generate** and **daily schedule** (Settings → Automation): local `HH:MM` time, 1–10 items, min score, categories, keywords, platform/duration/language/voice language/voice/rate/bilingual/BGM/SFX/extra. The scheduler checks every 30 s, runs once per local day, skips if a batch is active, and records state in `data/scheduler-state.json`.
+- **Persistent jobs**: every state/log update writes `data/jobs/<id>.json`. Page refresh resumes an active job (id in local storage); after a restart, unfinished jobs show as interrupted and can be retried from the saved payload. Running jobs can be cancelled (active process killed) and retried. Batches persist to `data/batches.json`.
+- **Settings modal** (top-bar **Settings**): tabs for LLM (provider, model, base URL, API key, web search, Test connection, Ollama discovery), TTS (provider, model, base URL, key, fallback provider/voice, Fish/Piper parameters, cloning), Brand, Audio, Automation, and Storage (usage summary, keep count, Clean old renders). Keys are stored per provider in `data/settings.json`, masked in API responses, and can be cleared explicitly; environment variables remain a fallback.
+- **Storage cleanup**: `GET /api/storage` reports render count and disk usage; `POST /api/cleanup` deletes old renders beyond the newest N (default 12; active renders never deleted), matching job records, and `data/tmp/`.
 
 ## Pipeline
 
-1. Fetch and classify news items and the LiveBench leaderboard.
-2. Select a news item, platform, duration, voice, speed, and optional extra instructions.
-3. Research the story and generate a script; run tone validation and retry if needed.
-4. Review and edit the script.
-5. Synthesize per-scene voiceover and measure actual audio durations.
-6. Build the HyperFrames project with scene timing and audio alignment.
-7. Render the MP4, extract the cover, save metadata, and show the result.
+1. Fetch and score news; fetch leaderboards and model cards.
+2. Pick a story (or batch/auto-pick), platform, duration, voiceover language, voice, speed, subtitles, audio, brand.
+3. LLM researches and writes the script → tone check/retries → optional bilingual translation → citations, risk, platform variants.
+4. Edit the script and tick the fact-check confirmation.
+5. TTS per scene with fallback, audio duration probing, and article/research image fetch in parallel.
+6. Build the HyperFrames project: templates, brand, photos, karaoke/bilingual captions, SFX, audio assets.
+7. Render MP4, mix BGM with ducking, generate cover, export SRT and publish JSON, save metadata/job state.
+8. Result view: downloads, platform copy tabs, citations, risk/fact-check status, bundle export. Recent renders and queue reopen finished work.
 
 ## Requirements
 
 | Requirement | Notes |
 | --- | --- |
-| Node.js >= 22 | Server uses built-in `fetch`, `http`, and `child_process`; no npm runtime dependencies |
-| An LLM provider and API key | OpenAI, OpenRouter, DeepSeek, Anthropic Claude, custom OpenAI-compatible endpoints, or Alibaba Cloud Bailian (default) |
-| Alibaba Cloud Bailian CLI `bl` | Required for TTS (voice list, previews, voiceover). Also required for LLM and web research when using the default Bailian provider, and for Bailian web search with other providers |
-| HyperFrames CLI `hyperframes` | Verified with `0.9.86`; manages Chrome for rendering |
-| `ffmpeg` and `ffprobe` | Used to read audio durations, extract covers, and measure video |
+| Node.js >= 22 | Built-in `fetch`, `http`, `test`; no npm runtime dependencies |
+| FFmpeg and ffprobe | Audio probing, image crop, BGM mixing, cover/audio conversion |
+| HyperFrames CLI | Verified with `0.9.86`; manages Chrome for rendering |
+| `zip` | Bundle export |
+| LLM provider credentials | OpenAI, OpenRouter, DeepSeek, Anthropic, Gemini, xAI, Groq, Mistral, Ollama, custom OpenAI-compatible endpoint, or Alibaba Cloud Bailian (default) |
+| TTS provider | OpenAI, ElevenLabs, Edge TTS, Fish Audio, Piper, CosyVoice, local OpenAI-compatible TTS, or Alibaba Cloud Bailian (default); Bailian CLI `bl` only needed for Bailian features |
+| Optional local services | Ollama, Piper + `.onnx` models, `edge-tts` (`pip install edge-tts`), CosyVoice/local TTS server |
 
 ## Quick start
 
 ```bash
-# Optional: configure an LLM provider and API key (see below)
+# Optional: configure providers via .env or the web Settings panel
 cp .env.example .env
 
 # No npm install is required (no npm dependencies)
@@ -50,13 +92,26 @@ npm start
 # Open http://127.0.0.1:8787
 ```
 
-`npm start` and `npm run dev` run Node with `--env-file-if-exists=.env`, so a local `.env` file is loaded automatically when present. `.env` is ignored by git.
+`npm start` / `npm run dev` load `.env` automatically with `--env-file-if-exists=.env`. `.env` is gitignored. The UI opens in English; use the **Chinese / EN** switch in the top bar (choice remembered). Headlines and summaries remain original English; scripts and captions follow the selected language.
 
-The interface opens in English. Use the **Chinese / EN** switch in the top bar to change language; the choice is remembered. News headlines and summaries remain the original English reporting from the source outlets. Scripts and voiceover follow the selected interface language.
+## Docker
+
+```bash
+cp .env.example .env          # optional; compose loads it via env_file
+docker compose up --build
+# Open http://localhost:8787
+```
+
+- Base image: `node:22-bookworm-slim`.
+- Installed: `ffmpeg`/`ffprobe`, `zip`, `curl`, Chromium (`/usr/bin/chromium`), `fonts-noto-cjk`, `hyperframes@0.9.86`, `bailian-cli@2.22.0`, and Python `edge-tts`.
+- `Dockerfile` sets `HOST=0.0.0.0`, `PORT=8787`, `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`, `HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium`, `HYPERFRAMES_CHROME_SANDBOX=0`, and a `/api/health` healthcheck.
+- `docker-compose.yml` mounts `./data → /app/data`, `./output → /app/output`, and `${HOME}/.bailian → /root/.bailian` (optional reuse of a host `bl auth login`; remove that mount and set `DASHSCOPE_API_KEY` in `.env` if you do not use Bailian).
+- Piper and CosyVoice are not bundled: extend the image or point `PIPER_BIN` / `COSYVOICE_BASE_URL` at reachable services. For host Ollama on Docker Desktop use `http://host.docker.internal:11434/v1` (or the host LAN address on Linux).
+- Data/output volumes persist settings, jobs, generated audio, cloned voices, and finished renders across restarts.
 
 ## LLM providers and API keys
 
-News2Frame is not tied to Bailian for script writing. The active LLM provider is selected with `LLM_PROVIDER`; keys and models are read from environment variables or `.env`. TTS voice synthesis currently still uses the Bailian CLI (see the TTS note below).
+News2Frame is not tied to Bailian. The active provider comes from `LLM_PROVIDER` or **Settings → LLM**. Values saved in Settings (model, base URL, key per provider) take precedence for that provider; environment variables are the fallback.
 
 ### Provider overview
 
@@ -66,187 +121,188 @@ News2Frame is not tied to Bailian for script writing. The active LLM provider is
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` (`openai/gpt-4o-mini`) | `OPENROUTER_BASE_URL` / `https://openrouter.ai/api/v1` |
 | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_MODEL` (`deepseek-chat`) | `DEEPSEEK_BASE_URL` / `https://api.deepseek.com` |
 | Anthropic Claude | `anthropic` | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` (`claude-sonnet-4-5`) | `ANTHROPIC_BASE_URL` / `https://api.anthropic.com/v1` |
-| Custom OpenAI-compatible API | `custom` | `LLM_API_KEY` | `LLM_MODEL` (required) | `LLM_BASE_URL` (required, e.g. `http://127.0.0.1:11434/v1`) |
-| Alibaba Cloud Bailian (default) | `bailian` | `bl auth login` (see below) | `BL_TEXT_MODEL` or `LLM_MODEL` (`qwen3.8-max` via CLI default) | `BL_BASE_URL` / `bl` config |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` (`gemini-2.5-flash`) | `GEMINI_BASE_URL` / `https://generativelanguage.googleapis.com/v1beta/openai` |
+| xAI Grok | `xai` | `XAI_API_KEY` | `XAI_MODEL` (`grok-3`) | `XAI_BASE_URL` / `https://api.x.ai/v1` |
+| Groq | `groq` | `GROQ_API_KEY` | `GROQ_MODEL` (`llama-3.3-70b-versatile`) | `GROQ_BASE_URL` / `https://api.groq.com/openai/v1` |
+| Mistral | `mistral` | `MISTRAL_API_KEY` | `MISTRAL_MODEL` (`mistral-large-latest`) | `MISTRAL_BASE_URL` / `https://api.mistral.ai/v1` |
+| Ollama (local) | `ollama` | not required | `OLLAMA_MODEL` (blank = auto-discover first model) | `OLLAMA_BASE_URL` / `http://127.0.0.1:11434/v1` |
+| Custom OpenAI-compatible API | `custom` | `LLM_API_KEY` | `LLM_MODEL` (required) | `LLM_BASE_URL` (required) |
+| Alibaba Cloud Bailian (default) | `bailian` | `bl auth login` or `DASHSCOPE_API_KEY` | `BL_TEXT_MODEL` or `LLM_MODEL` (`qwen3.8-max` CLI default) | `BL_BASE_URL` / `bl` config |
 
-- `LLM_MODEL` overrides the model for any provider.
-- Aliases: `claude` → `anthropic`, `openai-compatible` → `custom`, `dashscope` / `aliyun` / `alibaba` → `bailian`.
-- Model defaults are examples; set the model variable to a current model ID supported by your account.
-- `GET /api/health` returns the active `llm.provider`, `llm.model`, `llm.research`, and configuration errors without exposing keys.
-- Verify provider setup with `curl http://127.0.0.1:8787/api/health`.
+- `LLM_MODEL` overrides the model from the environment for any provider; per-provider values saved in Settings win for that provider. Model defaults are examples; use current model IDs supported by your account.
+- Aliases: `claude` → `anthropic`, `google` → `gemini`, `grok` → `xai`, `openai-compatible` → `custom`, `dashscope` / `aliyun` / `alibaba` → `bailian`.
+- `GET /api/health` reports active `llm.provider`, `llm.model`, `llm.research`, and configuration errors without exposing keys.
+- `POST /api/llm/test` sends a minimal `Reply with only OK` request with saved or draft settings and returns `{ ok, provider, label, model, research, latencyMs, reply | error }`; exposed as **Test connection** in Settings.
+- `POST /api/ollama/models` lists installed models via `/api/tags` (with OpenAI `/models` fallback).
 
-### OpenAI
+### Web research (`WEB_SEARCH_PROVIDER` / Settings → LLM → Web search)
+
+| Value | Behavior |
+| --- | --- |
+| `auto` (default) | Provider-native search when available (OpenAI, Anthropic, OpenRouter, Bailian), else off |
+| `bailian` | `bl search web --mode mcp` (requires Bailian CLI) |
+| `openai` | OpenAI `/responses` with `web_search` tool, retrying `web_search_preview` |
+| `anthropic` | Anthropic `web_search_20250305` tool |
+| `openrouter` | OpenRouter `plugins: [{ id: "web" }]` |
+| `none` | No research; script from headline/summary only |
+
+Missing keys or failing research never blocks script generation; the error is stored in `meta.researchError`.
+
+### Example environment blocks
 
 ```env
+# OpenAI
 LLM_PROVIDER=openai
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-4o-mini
-# OPENAI_BASE_URL=https://api.openai.com/v1
-```
 
-### OpenRouter
-
-```env
+# OpenRouter
 LLM_PROVIDER=openrouter
 OPENROUTER_API_KEY=sk-or-...
 OPENROUTER_MODEL=openai/gpt-4o-mini
-# OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-# Optional request headers:
-# OPENROUTER_SITE_URL=http://localhost:8787
-# OPENROUTER_TITLE=News2Frame
-```
 
-### DeepSeek
-
-```env
+# DeepSeek
 LLM_PROVIDER=deepseek
 DEEPSEEK_API_KEY=sk-...
 DEEPSEEK_MODEL=deepseek-chat
-# DEEPSEEK_BASE_URL=https://api.deepseek.com
-```
 
-### Anthropic Claude
-
-```env
+# Anthropic
 LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 ANTHROPIC_MODEL=claude-sonnet-4-5
-# ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
-# ANTHROPIC_VERSION=2023-06-01
-```
 
-### Custom OpenAI-compatible endpoint
+# Gemini, xAI, Groq, Mistral
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-2.5-flash
+# LLM_PROVIDER=xai / grok-3 / XAI_API_KEY
+# LLM_PROVIDER=groq / llama-3.3-70b-versatile / GROQ_API_KEY
+# LLM_PROVIDER=mistral / mistral-large-latest / MISTRAL_API_KEY
 
-Use this for Ollama, vLLM, LM Studio, LiteLLM, a company proxy, or any service that implements `POST <base>/chat/completions` with Bearer authentication.
+# Ollama
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
+# OLLAMA_MODEL=llama3.2
 
-```env
+# Custom OpenAI-compatible endpoint
 LLM_PROVIDER=custom
 LLM_BASE_URL=http://127.0.0.1:11434/v1
 LLM_API_KEY=local-key
 LLM_MODEL=qwen3:8b
+
+# Bailian (default)
+BL_TEXT_MODEL=qwen3.8-max
 ```
 
-The app sends requests to `<LLM_BASE_URL>/chat/completions`. If `LLM_BASE_URL` already ends with `/chat/completions`, it is used as-is. `LLM_MODEL` is required for the custom provider.
+### Changing the Bailian API key
 
-### Web research (`WEB_SEARCH_PROVIDER`)
+The Bailian provider uses the `bl` CLI for chat, web research, TTS, and cloning. Credentials are resolved in this order by `bl`:
 
-| Value | Behavior |
-| --- | --- |
-| `bailian` | Uses `bl search web --mode mcp` to retrieve research notes (requires the Bailian CLI and credentials) |
-| `none` | Skips web research; the script is written from the news headline and summary |
-| unset | Defaults to `bailian` when `LLM_PROVIDER=bailian`, otherwise `none` |
-
-When research is skipped, generation still works and `meta.researchMode` is `none`. Other search providers are not built in.
-
-### TTS note
-
-Voice listing, previews, and voiceover always call Alibaba Cloud Bailian (`bl speech synthesize`), even when `LLM_PROVIDER` is set to OpenAI, OpenRouter, DeepSeek, Anthropic, or custom. TTS therefore still requires the `bl` CLI and a valid Bailian credential.
-
-- Default TTS model: `qwen-audio-3.1-tts-flash`
-- Token Plan keys do not support `qwen-audio-3.1-tts-flash`: log in with `bl auth login --api-key <TOKEN_PLAN_KEY>` and set `BL_TTS_MODEL=qwen-audio-3.0-tts-plus`.
-- The voice list is fetched for the same model, so Chinese and English voice availability follows `BL_TTS_MODEL`.
-
-### Changing the Bailian API key (default provider)
-
-The default Bailian provider uses the `bl` CLI for chat, web research, and TTS. The key is managed by `bl`, not stored in this repository.
-
-Credentials are resolved in this order by `bl`:
-
-1. Command-line flags (`--api-key`, `--base-url`)
+1. CLI flags (`--api-key`, `--base-url`)
 2. Environment variables (`DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL`)
-3. The active profile in `~/.bailian/config.json` (by default the `default` profile)
+3. Active profile in `~/.bailian/config.json` (default profile)
 
-Get a DashScope API key from the Bailian console:
-
-- China site: https://bailian.console.aliyun.com/
-- International site: https://modelstudio.console.alibabacloud.com/
-
-Replace the key with the CLI (recommended):
+You can also paste a DashScope API key into **Settings → LLM** (or Settings → TTS for Bailian TTS) and save it locally in `data/settings.json`.
 
 ```bash
-# Replace the active API key with a new ordinary or Token Plan API key
+# Replace the active key with a new ordinary or Token Plan key
 bl auth login --api-key <NEW_API_KEY>
-
-# Check the credential status (masked)
 bl auth status
+
+# Browser console login (ordinary keys)
+bl auth login --console
+bl auth login --console --console-site international
+
+# Or for one shell session / .env
+DASHSCOPE_API_KEY=<your-dashscope-api-key> npm start
 ```
 
-Log in through the browser console instead (ordinary API keys only):
+Get keys from https://bailian.console.aliyun.com/ (China) or https://modelstudio.console.alibabacloud.com/ (international). To change the endpoint/model:
 
 ```bash
-bl auth login --console                              # China site (default)
-bl auth login --console --console-site international # International site
-```
-
-Related commands:
-
-```bash
-bl auth logout                  # Clear stored credentials
-bl config list                  # List profiles
-bl config use --name default    # Switch the active profile
-bl config show --output text    # Inspect configuration (may show credentials)
-```
-
-If a named profile is active, update it with `bl --config <profile> auth login --api-key <NEW_API_KEY>` or switch back with `bl config use --name default` before logging in. The server invokes `bl` per request, so a new key takes effect immediately.
-
-Override the key for one shell session or in `.env` (the environment takes precedence over `~/.bailian/config.json`):
-
-```env
-DASHSCOPE_API_KEY=sk-your-new-key
-```
-
-Or edit the `api_key` field directly in `~/.bailian/config.json` (keep other fields intact), then verify with `bl auth status`:
-
-```json
-{
-  "api_key": "sk-your-new-key"
-}
-```
-
-The config file lives outside the repository. Never commit API keys, `.env`, or the Bailian config file. This repository contains no credentials.
-
-Change the Bailian endpoint or models:
-
-```bash
-# Endpoint / region (applies to search, chat, and TTS via bl)
 bl config set --key base_url --value https://dashscope-intl.aliyuncs.com
-# or for one shell session / .env
-DASHSCOPE_BASE_URL=https://dashscope-intl.aliyuncs.com
-
-# Text model
 BL_TEXT_MODEL=qwen3.8-max npm start
-# or override for any provider
-LLM_MODEL=qwen3.8-max npm start
+# Token Plan TTS:
+BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
 ```
 
-`BL_BASE_URL` is passed as `--base-url` to `bl text chat` only. To switch the endpoint consistently for search and TTS, use `bl config set --key base_url` or `DASHSCOPE_BASE_URL`.
+Never commit API keys, `.env`, `data/settings.json`, or `~/.bailian/config.json`. The repository contains no credentials.
+
+## TTS providers and voices
+
+Voice listing, previews, per-scene synthesis, fallback, and cloning follow `TTS_PROVIDER` or Settings → TTS. Voice IDs are namespaced `provider::raw-id`; legacy IDs use the active provider. Cloned voices use `clone::<local-id>`.
+
+| Provider | `TTS_PROVIDER` | Default model | Key / endpoint variables | Notes |
+| --- | --- | --- | --- | --- |
+| OpenAI TTS | `openai` | `gpt-4o-mini-tts` | `OPENAI_API_KEY` or TTS settings key, `OPENAI_TTS_MODEL`, `OPENAI_TTS_BASE_URL` | Built-in voices; `instructions` supported with `gpt-4o-mini-tts` |
+| ElevenLabs | `elevenlabs` | `eleven_multilingual_v2` | `ELEVENLABS_API_KEY`, `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_BASE_URL` | Dynamic `/v1/voices`, built-in fallback voices, `voice_settings.speed`, cloning |
+| Microsoft Edge TTS | `edge` | local `edge-tts` CLI | `EDGE_TTS_BIN` (falls back to `python3 -m edge_tts`) | No key; built-in zh/en neural voices; requires `pip install edge-tts` |
+| Fish Audio | `fishaudio` | `s1` | `FISH_AUDIO_API_KEY`, `FISH_AUDIO_MODEL`, `FISH_AUDIO_BASE_URL` | Best-effort model list, default fallback, cloning via `/model` |
+| Piper | `piper` | `.onnx` path | `PIPER_BIN`, `PIPER_MODEL` | Fully local CLI; stdin text → wav → ffmpeg MP3 |
+| CosyVoice | `cosyvoice` | `cosyvoice` | `COSYVOICE_BASE_URL` (default `http://127.0.0.1:50000/v1`), `COSYVOICE_MODEL` | Expects local OpenAI-compatible server (`/audio/speech`, optional voices/clone endpoints) |
+| Local OpenAI-compatible TTS | `local` | `tts-1` | `LOCAL_TTS_BASE_URL` (default `http://127.0.0.1:8880/v1`), `LOCAL_TTS_MODEL`, `LOCAL_TTS_API_KEY` | Kokoro-FastAPI, OpenedAI Speech, Speaches, etc.; tries `/audio/voices` |
+| Alibaba Cloud Bailian (default) | `bailian` | `qwen-audio-3.1-tts-flash` | `BL_TTS_MODEL`, `BL_BASE_URL`, `bl` login / `DASHSCOPE_API_KEY` | Dynamic voices via `bl speech synthesize --list-voices`; cloning via `bl speech voice clone` |
+
+- **Previews**: `GET /api/voice-preview?voice=<id>&rate=<n>&lang=<zh|en>` caches MP3s in `data/previews/`.
+- **Fallback**: `tts.fallbackProvider` / `tts.fallbackVoice`; a failed primary retries the fallback and records `fallbackUsed` and attempts. Bailian fallback needs an explicit `fallbackVoice` (voice IDs are model-specific).
+- **Cloning**: `POST /api/voices/clone` accepts `{ name, audio, filename, mime, description, language, provider }` where `audio` is base64 or a data URL ≤ 25 MB. Clone records are stored in `data/custom-voices.json`. Only clone voices you are authorized to use.
+- Edge TTS and Piper/CosyVoice prerequisites apply; in Docker Edge TTS is installed, while Piper/CosyVoice require a custom image or reachable local service.
+
+## Video templates, brand, captions, and audio
+
+- **Layouts**: `hook` (large headline + optional photo), `point` (headline + optional focus row + card), `data` (metric pill + data card), `compare` (A/B cards from 2 items + note), `timeline` (numbered steps from 3–4 items), `quote` (quotation mark + quote + attribution), `ending` (takeaway + platform CTA). Photos use the readability shade and a small credit line (`Image: Source`).
+- **Per-scene delivery**: scene `instruction` and `rate` overrides are stored in scene JSON, used for TTS CLI/API instructions and speed, and recorded in the render timeline metadata.
+- **Captions**: caption-track text with sentence spans highlighted by GSAP; bilingual mode adds `.cap-alt` below a divider. SRT uses the same sentence splitting/timings and aligns translated segments (joining/splitting when counts differ).
+- **Audio**: `server/audio.js` synthesizes original mono 44.1 kHz audio → MP3 via ffmpeg: `tech-pulse` (96 BPM soft pulse), `calm-pad` (ambient pad), `minimal-beat` (sparse kick/bass), `intro` chime, `whoosh`. BGM mix uses sidechain compression (`threshold=0.03:ratio=8:attack=20:release=300`), with simple-mix fallback if the filter is unavailable. SFX run on a separate HyperFrames audio track.
+- **Cover**: `writeCoverProject` builds a 3.2 s cover composition with hook headline, post title, badge, brand mark, watermark, platform tag, photo, and credit; cover extraction falls back to the opening video frame.
+- **HyperFrames diagnostics**: layout, contrast, craft, motion, and audio checks are clean on generated projects; only the advisory `timeline_track_too_dense` lint hint may remain for scenes with 4–5 timed elements.
+
+## Batch, automation, queue, and cleanup
+
+- **Batch select**: toggle Batch select, pick cards, then Generate selected, Auto-pick & generate, or Clear. Generate selected uses the current studio config (platform, duration, voice language, voice, rate, bilingual, BGM/SFX, brand, extra, automation rules). Items run sequentially: script → render job → wait.
+- **Automation rules**: `categories` any-match, `keywords` any-match, `minScore`; empty categories accept all topics. Auto-pick picks the highest-ranked matches; if no voice is set, the first provider voice matching the voice language is chosen.
+- **Schedule**: local time, once per day, skipped if a batch is active; `GET /api/automation` returns enabled/time/nextRun/lastRun/error/active batches.
+- **Jobs**: saved to `data/jobs/<id>.json` at each update; page refresh resumes a running job; after a server restart, running jobs are marked interrupted and retryable. Cancel kills the active process; retry creates a new job from the saved payload.
+- **Exports**: `POST /api/jobs/:id/export` zips available files (`video.mp4`, `cover.jpg`, `subtitles.srt`, `publish.json`) and returns the bundle URL. `meta.json` also includes full metadata, media credits, TTS fallback info, audio/brand settings, and timeline.
+- **Cleanup**: Settings → Storage shows counts/bytes; Clean old renders keeps the newest N (default 12), never deletes active jobs, removes old output directories, matching job files, and `data/tmp/`.
 
 ## Environment variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP port |
-| `HOST` | `127.0.0.1` | Listen address; localhost only by default |
-| `LLM_PROVIDER` | `bailian` | Script-writing provider: `openai`, `openrouter`, `deepseek`, `anthropic`, `custom`, or `bailian` |
+| `HOST` | `127.0.0.1` | Listen address (Docker: `0.0.0.0`) |
+| `LLM_PROVIDER` | `bailian` | `openai`, `openrouter`, `deepseek`, `anthropic`, `gemini`, `xai`, `groq`, `mistral`, `ollama`, `custom`, or `bailian` |
 | `LLM_MODEL` | provider default | Model override for the active provider |
-| `WEB_SEARCH_PROVIDER` | `bailian` for Bailian, else `none` | `bailian` or `none` |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_BASE_URL` | — / `gpt-4o-mini` / `https://api.openai.com/v1` | OpenAI provider |
-| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` / `OPENROUTER_BASE_URL` | — / `openai/gpt-4o-mini` / `https://openrouter.ai/api/v1` | OpenRouter provider |
-| `OPENROUTER_SITE_URL` / `OPENROUTER_TITLE` | `http://localhost:8787` / `News2Frame` | Optional OpenRouter request headers |
-| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_BASE_URL` | — / `deepseek-chat` / `https://api.deepseek.com` | DeepSeek provider |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` / `ANTHROPIC_BASE_URL` | — / `claude-sonnet-4-5` / `https://api.anthropic.com/v1` | Anthropic Claude provider |
-| `ANTHROPIC_VERSION` | `2023-06-01` | Anthropic API version header |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | — | Custom OpenAI-compatible provider (`LLM_MODEL` is shared across providers) |
-| `BL_BIN` | `bl` | Path to the Bailian CLI |
-| `BL_TEXT_MODEL` | CLI default (`qwen3.8-max`) | Text model for the Bailian provider (override with `LLM_MODEL`) |
-| `BL_TTS_MODEL` | `qwen-audio-3.1-tts-flash` | TTS and voice-list model (Token Plan: `qwen-audio-3.0-tts-plus`) |
-| `BL_BASE_URL` | CLI config | Base URL passed to `bl text chat` |
-| `HYPERFRAMES_BIN` | `hyperframes` | Path to the HyperFrames CLI |
-| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Media tool paths |
-
-The Bailian CLI also reads `DASHSCOPE_API_KEY` and `DASHSCOPE_BASE_URL` from the environment.
-
-Example:
+| `WEB_SEARCH_PROVIDER` | `auto` | `auto`, `none`, `bailian`, `openai`, `anthropic`, or `openrouter` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_BASE_URL` | — / `gpt-4o-mini` / `https://api.openai.com/v1` | OpenAI |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` / `OPENROUTER_BASE_URL` | — / `openai/gpt-4o-mini` / `https://openrouter.ai/api/v1` | OpenRouter |
+| `OPENROUTER_SITE_URL` / `OPENROUTER_TITLE` | `http://localhost:8787` / `News2Frame` | Optional OpenRouter headers |
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` / `DEEPSEEK_BASE_URL` | — / `deepseek-chat` / `https://api.deepseek.com` | DeepSeek |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` / `ANTHROPIC_BASE_URL` | — / `claude-sonnet-4-5` / `https://api.anthropic.com/v1` | Anthropic |
+| `ANTHROPIC_VERSION` / `ANTHROPIC_BETA` | `2023-06-01` / — | Anthropic headers |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` / `GEMINI_BASE_URL` | — / `gemini-2.5-flash` / Google OpenAI-compatible URL | Gemini |
+| `XAI_API_KEY` / `XAI_MODEL` / `XAI_BASE_URL` | — / `grok-3` / `https://api.x.ai/v1` | xAI |
+| `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | — / `llama-3.3-70b-versatile` / `https://api.groq.com/openai/v1` | Groq |
+| `MISTRAL_API_KEY` / `MISTRAL_MODEL` / `MISTRAL_BASE_URL` | — / `mistral-large-latest` / `https://api.mistral.ai/v1` | Mistral |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_API_KEY` | `http://127.0.0.1:11434/v1` / auto / — | Ollama |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | — | Custom OpenAI-compatible endpoint |
+| `TTS_PROVIDER` | `bailian` | `openai`, `elevenlabs`, `edge`, `fishaudio`, `piper`, `cosyvoice`, `local`, or `bailian` |
+| `BL_BIN` | `bl` | Bailian CLI path |
+| `BL_TEXT_MODEL` | CLI default (`qwen3.8-max`) | Bailian text model |
+| `BL_TTS_MODEL` | `qwen-audio-3.1-tts-flash` | Bailian TTS/voice-list model (Token Plan: `qwen-audio-3.0-tts-plus`) |
+| `BL_BASE_URL` | CLI config | Base URL passed to `bl` |
+| `OPENAI_TTS_MODEL` / `OPENAI_TTS_BASE_URL` | `gpt-4o-mini-tts` / OpenAI API | OpenAI TTS |
+| `ELEVENLABS_API_KEY` / `ELEVENLABS_TTS_MODEL` / `ELEVENLABS_BASE_URL` | — / `eleven_multilingual_v2` / `https://api.elevenlabs.io` | ElevenLabs |
+| `EDGE_TTS_BIN` / `PYTHON_BIN` | `edge-tts` / `python3` | Edge TTS CLI / Python fallback |
+| `FISH_AUDIO_API_KEY` / `FISH_AUDIO_MODEL` / `FISH_AUDIO_BASE_URL` | — / `s1` / `https://api.fish.audio` | Fish Audio |
+| `PIPER_BIN` / `PIPER_MODEL` | `piper` / — | Piper CLI and model path |
+| `COSYVOICE_BASE_URL` / `COSYVOICE_MODEL` / `COSYVOICE_API_KEY` | `http://127.0.0.1:50000/v1` / `cosyvoice` / — | CosyVoice server |
+| `LOCAL_TTS_BASE_URL` / `LOCAL_TTS_MODEL` / `LOCAL_TTS_API_KEY` | `http://127.0.0.1:8880/v1` / `tts-1` / — | Local OpenAI-compatible TTS |
+| `HYPERFRAMES_BIN` | `hyperframes` | HyperFrames CLI path |
+| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Media tools |
+| `DASHSCOPE_API_KEY` / `DASHSCOPE_BASE_URL` | — | Read by the Bailian CLI |
+| `NEWS2FRAME_SETTINGS_FILE` / `NEWS2FRAME_CUSTOM_VOICES_FILE` / `NEWS2FRAME_PREVIEW_DIR` / `NEWS2FRAME_CACHE_DIR` | `data/settings.json`, `data/custom-voices.json`, `data/previews`, `data/cache` | Overrides used for tests/tooling |
 
 ```bash
 PORT=8790 BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
@@ -256,101 +312,98 @@ PORT=8790 BL_TTS_MODEL=qwen-audio-3.0-tts-plus npm start
 
 ```
 .
-├── .env.example            # Provider and API key examples
-├── LICENSE
-├── package.json
-├── README.md
-├── public/                 # Single-page frontend (vanilla HTML/CSS/ESM, bilingual)
-│   ├── index.html
-│   ├── styles.css
-│   └── app.js
+├── .env.example              # LLM, TTS, search, and tool variables
+├── Dockerfile / docker-compose.yml / .dockerignore
+├── .github/workflows/ci.yml  # npm test on push/PR
+├── LICENSE / package.json / README.md
+├── public/                   # Vanilla HTML/CSS/ESM bilingual SPA (index.html, styles.css, app.js)
 ├── server/
-│   ├── index.js            # HTTP server, static files and Range requests, API routes
-│   ├── proc.js             # Child process helper (stdin, timeouts, output capture)
-│   ├── llm.js              # LLM provider layer: OpenAI-compatible providers, Anthropic, Bailian
-│   ├── bl.js               # Bailian CLI wrapper: chat, web search, JSON parsing
-│   ├── news.js             # 18 sources, RSS/Atom/JSON parsing, multi-label categorization, cache
-│   ├── leaderboard.js      # LiveBench release discovery, CSV/weights parsing, scoring, cache
-│   ├── script.js           # Bilingual prompts, tone checks, JSON validation and cleanup
-│   ├── voice.js            # Voice catalog, TTS synthesis, preview cache, audio probing
-│   ├── hyperframes.js      # HyperFrames project generator (scenes, timing, wrapping, motion)
-│   ├── render.js           # Job pipeline: TTS -> composition -> render -> cover -> metadata
-│   └── vendor/             # Local GSAP and Noto Sans SC font subsets
-├── output/                 # Generated results (gitignored)
-└── data/                   # Voice, leaderboard, and preview caches (gitignored)
+│   ├── index.js              # HTTP server, static files, Range requests, API routes
+│   ├── proc.js               # Child process helper (stdin, timeouts, output capture)
+│   ├── settings.js           # Persisted settings, per-provider maps, safe views
+│   ├── llm.js                # Multi-provider LLM, native search, Ollama discovery, test
+│   ├── bl.js                 # Bailian CLI wrapper
+│   ├── news.js               # 18 sources, categories, topic score, rules, auto-pick
+│   ├── leaderboards.js       # LiveBench / LMArena / Artificial Analysis / SWE-bench / OpenCompass
+│   ├── modelinfo.js          # HF trending models, model cards, VRAM estimates, download trend
+│   ├── script.js             # Bilingual prompts, normalization, tone checker, variants, refs, risk, translation
+│   ├── tts.js / voice.js     # Multi-provider TTS, voices, previews, fallback, cloning; audio probing facade
+│   ├── audio.js              # Procedural BGM/SFX + sidechain ducking mix
+│   ├── subtitles.js          # Sentence splitting, karaoke timings, SRT
+│   ├── media.js              # OG image extraction, download, crop, credits
+│   ├── hyperframes.js        # Templates, brand, captions, SFX clips, cover project
+│   ├── render.js             # Persistent job pipeline, cancel/retry, SRT/publish/cover, bundle, cleanup
+│   ├── batch.js              # Batch queue + daily scheduler
+│   └── vendor/               # GSAP and Noto Sans SC font subsets
+├── tests/                    # node:test suite (mock HTTP servers, temp files, ffmpeg)
+├── output/                   # Generated results (gitignored)
+└── data/                     # Settings, caches, jobs, batches, cloned voices, generated audio (gitignored)
 ```
 
-## Generated output
-
-Each render is saved under `output/<jobId>/`:
-
-```
-output/<jobId>/
-├── video.mp4               # 1080×1920, 30 fps, H.264 + AAC
-├── cover.jpg               # Cover extracted from the opening scene
-├── meta.json               # Language, news item, script, voice, timeline, research sources
-└── project/
-    ├── index.html          # Root composition: scene hosts and audio clips
-    ├── compositions/       # One sub-composition per scene (scene-*.html)
-    ├── assets/audio/       # Per-scene TTS voiceover MP3 files
-    ├── assets/fonts/       # Noto Sans SC (weights 400, 700, 900)
-    ├── assets/vendor/      # gsap.min.js
-    ├── hyperframes.json
-    └── package.json
-```
-
-Continue editing the video:
+Each finished render in `output/<jobId>/` contains `video.mp4`, `cover.jpg`, `subtitles.srt`, `publish.json`, `meta.json`, `bundle.zip` (after export), `project/` (editable HyperFrames project with scenes, fonts, GSAP, audio, images), and `cover-project/`. Continue editing with:
 
 ```bash
 cd output/<jobId>/project
-npm run dev        # Open the HyperFrames preview
-npm run check      # Structure, layout, contrast checks
-npm run render     # Re-render
+npm run dev     # HyperFrames preview
+npm run check   # structure/layout/contrast checks
+npm run render  # re-render
 ```
 
 ## HTTP API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Health check, active TTS model, and configured LLM provider/model/research mode |
-| `GET` | `/api/news?refresh=1` | News list; each item has `category` and multi-label `categories`; `refresh=1` bypasses cache |
-| `GET` | `/api/leaderboard?refresh=1` | LiveBench leaderboard (top 15 models with category scores); `refresh=1` bypasses cache |
-| `GET` | `/api/voices?refresh=1` | Bailian voice catalog with `chinese` / `english` flags (7-day cache) |
-| `GET` | `/api/voice-preview?voice=…&rate=…&lang=zh\|en` | Generate or return a cached voice preview MP3 |
-| `POST` | `/api/script` | Generate a script; body `{ news, platform, targetDuration, extra, language }` |
-| `POST` | `/api/render` | Create a render job; body `{ news, platform, voice, rate, script, research, language }` |
-| `GET` | `/api/jobs/:id` | Job status, progress, logs, and result |
-| `GET` | `/api/jobs` | Most recent 12 finished renders |
+| `GET` | `/api/health` | Status, active LLM/TTS providers/models/research |
+| `GET` | `/api/news?refresh=1` | Scored news items with categories and reasons |
+| `POST` | `/api/news/auto-pick` | Ranked items matching `{ categories, keywords, minScore, count }` |
+| `GET` | `/api/leaderboards?refresh=1&source=<id>` | Multi-source leaderboards with history |
+| `GET` | `/api/leaderboard?refresh=1` | Legacy LiveBench-shaped payload |
+| `GET` | `/api/models/trending` / `GET /api/model-info?model=<owner/name>` | Trending HF models / model card |
+| `GET` / `PUT` | `/api/settings` | Safe settings + catalogs / update sections (`apiKey: null` clears) |
+| `POST` | `/api/settings/reset` | Reset `llm`, `tts`, `brand`, `audio`, `automation`, or `outputs` section |
+| `POST` | `/api/llm/test` / `POST /api/ollama/models` | Test provider connection / discover Ollama models |
+| `GET` | `/api/voices?refresh=1&provider=<id>` | Namespaced voices for active provider + clones |
+| `GET` | `/api/voice-preview` / `POST /api/voices/clone` | Preview MP3 / clone voice from reference audio |
+| `POST` | `/api/script` | Generate script (`news, platform, targetDuration, extra, language, bilingual`) |
+| `POST` | `/api/tts/scene-preview` | Synthesize one scene's text fresh with `{ text, voice, rate, instruction, language }`; returns MP3 (`X-TTS-Provider`, `X-TTS-Fallback`) |
+| `POST` | `/api/render` | Create render job (script + voiceLanguage, bilingual, brand, audio, factChecked, research...) |
+| `GET` | `/api/jobs?limit=30` / `GET /api/jobs/:id` | Queue list / job status, logs, result |
+| `POST` | `/api/jobs/:id/cancel` / `retry` / `export` | Cancel, retry from saved payload, zip bundle |
+| `GET` | `/api/storage` / `POST /api/cleanup` | Disk usage / remove oldest renders beyond keep |
+| `POST` | `/api/batch` / `POST /api/batch/auto` | Manual batch / auto-pick batch |
+| `GET` | `/api/batches`, `/api/batches/:id`, `POST /api/batches/:id/cancel` | Batch list, detail, cancel |
+| `GET` | `/api/automation` | Schedule status, next/last run, errors, active batches |
 
-- `platform`: `xiaohongshu`, `douyin`, or `youtube` (YouTube Shorts; red/black/white theme with a Subscribe ending prompt).
-- `language`: `zh` or `en`.
-- `targetDuration`: `30`, `45`, or `60` seconds.
-- `/output/<jobId>/video.mp4` and `cover.jpg` support HTTP Range requests; `?download=1` returns attachment headers.
-- Job logs and errors use the language selected when the job was created.
+`platform`: `xiaohongshu`, `douyin`, `youtube` (Shorts). `language` / `voiceLanguage`: `zh` or `en`. `targetDuration`: 30/45/60. `/output/<jobId>/` serves only deliverables listed above, supports Range requests, and `?download=1` adds attachment headers. Logs/errors follow the job language.
+
+## Tests and CI
+
+```bash
+npm test
+```
+
+Node's built-in runner executes `tests/*.test.mjs` without external network: mock HTTP servers cover LLM/TTS/research, temporary files cover settings/templates, and ffmpeg covers audio tests. Coverage includes settings validation, LLM provider resolution/chat/native research/Ollama, TTS adapters/fallback/cloning/preview, per-scene instruction/rate sanitization, script normalization/tone/variants/risk/translation, news scoring/rules, HyperFrames templates/cover/SFX, leaderboard/model-info parsers, audio synthesis/ducking, subtitles/SRT, and scheduler helpers. `.github/workflows/ci.yml` installs `ffmpeg` and `zip` and runs `npm test` on pushes to `main` and PRs.
 
 ## Notes and limitations
 
-- News feeds and LiveBench data are public endpoints and may change or become unavailable. A failed source is skipped; if all sources fail and a cache exists, cached data is returned with a warning. The Verge and GitHub Releases use Atom; Hacker News uses the Algolia API; Hugging Face Trending uses the Hugging Face API; LiveBench release discovery reads the LiveBench front-end script and falls back to known releases or cached data.
-- Headlines and summaries stay in their original English. Chinese scripts are written by the LLM after reading the English reporting; the list itself is not machine-translated.
-- TTS always requires the Bailian CLI (`bl speech synthesize`) and a valid Bailian credential, regardless of `LLM_PROVIDER`. With a non-Bailian LLM provider and no Bailian CLI, script generation works but voiceover is unavailable.
-- Script facts come from the LLM and retrieved snippets. The LLM can still make mistakes; review facts and wording on the Review the script screen before publishing.
-- Generated videos contain TTS voiceover and animated graphics only. No background music is included; add audio tracks in the HyperFrames project if needed.
-- Video durations follow actual TTS audio durations and include a lead-in and roughly 2.4 seconds of closing hold. Narration length is constrained for the target duration, but final videos may run a few seconds longer.
-- The tone checker blocks a fixed list of clickbait, slang, and AI-style phrases and removes emoji and exclamation marks during fallback cleanup. It is not a general moderation system.
-- `hyperframes check` may report `timeline_track_too_dense` for scene files with 4–5 timed elements. This is an advisory lint warning and does not affect rendering. Scene text blocks are marked `data-layout-allow-safe-zone` because the composition intentionally uses a wider vertical frame than TikTok's conservative title-safe band; the layout keeps its own margins for platform controls.
-- LiveBench scores are public benchmark results and are shown for reference only.
-- This is a local single-user tool with no authentication. Keep `HOST=127.0.0.1` unless you accept LAN exposure risk.
-- Concurrent render requests are queued by HyperFrames' render lock.
+- Public feeds, leaderboards, Hugging Face APIs, and article pages may change or be temporarily unavailable; failures are isolated with cache/stale fallback. OpenCompass is best-effort and may show unavailable.
+- Article image extraction is best-effort; sites may block server fetches or lack OG metadata, in which case the gradient/grid background is used. SVG images are skipped; other images are size/type-checked and cropped with ffmpeg.
+- Headlines/summaries remain original English; Chinese scripts/captions are LLM-generated. Script facts come from the LLM and retrieved snippets and can be wrong; the risk flag and fact-check gate are prompts for human review, not verification or moderation.
+- TTS depends on the selected provider's key, CLI, or local server. Edge TTS, Piper, CosyVoice, and local TTS require their tools/services. Bailian TTS defaults to `qwen-audio-3.1-tts-flash`; Token Plan uses `qwen-audio-3.0-tts-plus` and voice IDs are model-specific.
+- Video durations follow actual TTS audio durations with a 0.15 s lead-in per scene and ~2.4 s closing hold; target budgets aim for 30/45/60 s but final videos can run slightly longer.
+- Tone checking uses fixed banned lists; add new slang to `TONE_BANNED` if needed. BGM/SFX are synthesized originals; check platform rules for synthetic media disclosure and source attribution.
+- `hyperframes check` can report the advisory `timeline_track_too_dense` lint hint; it does not affect rendering. This is a local single-user tool with no authentication; keep `HOST=127.0.0.1` unless LAN exposure is acceptable.
+- Docker build requires Docker Engine/Compose v2 with network access for apt, npm, pip, and Chromium/font packages. Piper/CosyVoice are not bundled in the image.
 
 ## Troubleshooting
 
-- **`bl` not authenticated or auth failure**: run `bl auth status`, then log in with `bl auth login --api-key <key>` or `bl auth login --console`. This is required for TTS in all modes and for script generation/research when using the Bailian provider.
-- **LLM provider error (`LLM_PROVIDER`, missing key, HTTP 401/404, empty response)**: check `GET /api/health` for `llm.error`; confirm the matching API key and model variables in `.env`, and for `custom` confirm the endpoint exposes `POST /chat/completions` and that `LLM_MODEL` is set.
-- **TTS model not supported**: confirm `BL_TTS_MODEL` matches your account type. Ordinary API keys default to `qwen-audio-3.1-tts-flash`; Token Plan uses `qwen-audio-3.0-tts-plus`.
-- **No suitable voice in English mode**: English mode shows only voices marked as supporting English (Emily, Eric, Abby, Andy, and bilingual voices). Switch to Chinese for the full Chinese voice list.
-- **Port in use**: start with `PORT=8790 npm start`.
-- **Render failure**: inspect the job log on the page, then run `hyperframes check` and `hyperframes render` manually inside `output/<jobId>/project`.
-- **Script cleared after changing platform or duration**: tone and narration length depend on platform and duration; generate the script again after changing them.
+- **Bailian CLI not authenticated**: `bl auth status`, then `bl auth login --api-key <key>` or `bl auth login --console`. Required only for Bailian LLM/research/TTS/cloning.
+- **LLM errors**: use Settings → LLM → Test connection or `/api/health`. For `custom`, confirm `<LLM_BASE_URL>/chat/completions` works and `LLM_MODEL` is set. For Ollama, click Fetch Ollama models or check `OLLAMA_BASE_URL`.
+- **TTS errors / no voices**: check Settings → TTS provider/key/model, Save then refresh voices; ensure the required CLI (`edge-tts`, `piper`) or local server is installed/reachable. Check job logs for primary error and fallback status.
+- **Images missing**: source page may block fetches or lack OG metadata; check logs for image count.
+- **Port in use**: `PORT=8790 npm start`.
+- **Render failure**: inspect job log; run `hyperframes check` / `hyperframes render` in `output/<jobId>/project`; retry interrupted/cancelled/failed jobs from the rendering view or queue.
+- **Script cleared after changing platform, duration, or bilingual toggle**: narration/translation depend on these; regenerate the script.
 
 ## License
 
@@ -358,6 +411,7 @@ MIT License. See [LICENSE](./LICENSE).
 
 Third-party assets and data:
 
-- Noto Sans SC font subsets in `server/vendor/fonts/` are distributed under the SIL Open Font License 1.1.
-- GSAP in `server/vendor/gsap.min.js` is distributed under the GSAP standard license; see https://gsap.com/standard-license/.
-- News headlines, article excerpts, and LiveBench scores belong to their respective owners and are fetched at runtime; they are not bundled in this repository.
+- Noto Sans SC font subsets in `server/vendor/fonts/` are under the SIL Open Font License 1.1.
+- GSAP in `server/vendor/gsap.min.js` is under the GSAP standard license; see https://gsap.com/standard-license/.
+- News headlines, article excerpts/images, leaderboard data, and Hugging Face model metadata belong to their owners and are fetched at runtime; nothing is bundled in this repository.
+- Generated background music and SFX are synthesized locally by `server/audio.js`; no third-party recordings are included.

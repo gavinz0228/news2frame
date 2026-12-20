@@ -40,6 +40,10 @@ export const SCRIPT_LIMITS = {
     caption: 260,
     tips: 100,
     hashtags: 6,
+    items: 4,
+    item: 28,
+    variantTitle: 30,
+    variantCaption: 320,
   },
   en: {
     headline: 48,
@@ -51,8 +55,16 @@ export const SCRIPT_LIMITS = {
     caption: 420,
     tips: 140,
     hashtags: 6,
+    items: 4,
+    item: 64,
+    variantTitle: 90,
+    variantCaption: 520,
   },
 };
+
+export const SCENE_KINDS = ['hook', 'point', 'data', 'compare', 'timeline', 'quote', 'ending'];
+export const MIDDLE_KINDS = ['point', 'data', 'compare', 'timeline', 'quote'];
+const VARIANT_PLATFORMS = ['xiaohongshu', 'douyin', 'youtube'];
 
 function pickDuration(value) {
   const n = Number(value);
@@ -88,6 +100,75 @@ export function normalizeHashtags(input) {
     }
   }
   return [...new Set(tags)];
+}
+
+const RISK_PATTERNS = [
+  {
+    id: 'politics',
+    zh: '政治 / 政策',
+    en: 'politics / policy',
+    re: /\b(election|president|prime minister|government|parliament|congress|senate|policy|regulation|regulatory|tariff|tariffs|sanction|sanctions|immigration|referendum)\b|选举|总统|总理|政府|议会|国会|政策|监管|关税|制裁|移民/i,
+  },
+  {
+    id: 'conflict',
+    zh: '战争 / 冲突',
+    en: 'war / conflict',
+    re: /\b(war|warfare|military|missile|missiles|airstrike|invasion|troops|ceasefire|combat|attack)\b|战争|军事|导弹|空袭|入侵|停火|冲突|袭击/i,
+  },
+  {
+    id: 'legal_crime',
+    zh: '法律 / 犯罪',
+    en: 'legal / crime',
+    re: /\b(lawsuit|sued|court|judge|verdict|arrest|arrested|charged|indicted|prison|murder|shooting|fraud|antitrust|settlement)\b|诉讼|起诉|法院|判决|逮捕|指控|监禁|谋杀|枪击|欺诈|反垄断|和解/i,
+  },
+  {
+    id: 'security_privacy',
+    zh: '安全 / 隐私',
+    en: 'security / privacy',
+    re: /\b(breach|data leak|hack|hacked|ransomware|malware|vulnerability|zero-day|exploit|privacy|surveillance|spyware)\b|泄露|黑客|漏洞|勒索|恶意软件|隐私|监控|间谍/i,
+  },
+  {
+    id: 'health',
+    zh: '医疗 / 健康',
+    en: 'health / medical',
+    re: /\b(vaccine|vaccines|drug|fda|clinical trial|disease|cancer|pandemic|overdose|abortion)\b|疫苗|药物|临床|疾病|癌症|疫情|医疗/i,
+  },
+  {
+    id: 'finance_labor',
+    zh: '金融 / 劳工',
+    en: 'finance / labor',
+    re: /\b(stock|stocks|layoff|layoffs|bankruptcy|recession|inflation|fraud|workers|union|strike)\b|股价|裁员|破产|衰退|通胀|工人|工会|罢工/i,
+  },
+];
+
+export function assessRisk(news, script, language = 'en') {
+  const parts = [news?.title || '', news?.summary || ''];
+  for (const scene of script?.scenes || []) {
+    parts.push(scene.headline || '', scene.body || '', scene.narration || '', ...(scene.items || []));
+  }
+  parts.push(script?.title || '', script?.caption || '');
+  const text = parts.join('\n');
+  const flags = [];
+  let matches = 0;
+  for (const group of RISK_PATTERNS) {
+    const found = text.match(group.re);
+    if (found) {
+      flags.push(language === 'zh' ? group.zh : group.en);
+      matches += found.length;
+    }
+  }
+  let level = 'low';
+  if (flags.length >= 3 || (flags.length >= 2 && matches >= 4)) level = 'high';
+  else if (flags.length >= 1) level = 'medium';
+  const note =
+    language === 'zh'
+      ? level === 'low'
+        ? '未检测到明显敏感议题；发布前仍请核对数字、引语和来源。'
+        : '涉及敏感或争议议题，请人工核对事实、措辞与平台规则后再发布。'
+      : level === 'low'
+        ? 'No clearly sensitive topic detected. Verify numbers, quotes, and sources before publishing.'
+        : 'Sensitive or contested topic detected. Check facts, wording, and platform rules before publishing.';
+  return { level, flags, matches, note };
 }
 
 const TONE_BANNED = {
@@ -182,7 +263,16 @@ export function findToneIssues(script, language) {
     fields.push({ text: scene.headline || '', titleLike: true });
     fields.push({ text: scene.body || '', titleLike: false });
     fields.push({ text: scene.narration || '', titleLike: false });
+    fields.push({ text: scene.narrationAlt || '', titleLike: false });
     fields.push({ text: scene.highlight || '', titleLike: true });
+    for (const item of scene.items || []) fields.push({ text: item || '', titleLike: false });
+  }
+  for (const [platform, variant] of Object.entries(script.variants || {})) {
+    if (!variant) continue;
+    fields.push({ text: variant.title || '', titleLike: true });
+    fields.push({ text: variant.caption || '', titleLike: false });
+    for (const tag of variant.hashtags || []) fields.push({ text: tag || '', titleLike: true });
+    void platform;
   }
   for (const field of fields) {
     if (!field.text) continue;
@@ -265,14 +355,24 @@ export function enforceTone(script, language) {
     const narration = cleanField(scene.narration, limits.narration) || headline;
     const badge = cleanField(scene.badge, limits.badge, true) || scene.badge;
     const rawHighlight = cleanField(scene.highlight, limits.highlight, true);
-    return {
+    const items = (scene.items || [])
+      .map((item) => cleanField(item, limits.item))
+      .filter(Boolean)
+      .slice(0, limits.items);
+    const next = {
       ...scene,
       badge,
       headline,
       body,
       narration,
       highlight: findHighlight(headline, rawHighlight),
+      ...(items.length ? { items } : {}),
     };
+    if (scene.narrationAlt) {
+      next.narrationAlt = cleanField(scene.narrationAlt, limits.narration);
+    }
+    if (Array.isArray(scene.refs) && scene.refs.length) next.refs = scene.refs;
+    return next;
   });
   const title = cleanField(script.title, limits.title, true) || script.title;
   let caption = cleanField(script.caption, limits.caption);
@@ -285,6 +385,20 @@ export function enforceTone(script, language) {
   const hashtags = (script.hashtags || [])
     .map((tag) => applyToneReplacements(tag, language, true).replace(/\s+/g, '').replace(/#+/g, '#'))
     .filter((tag) => tag && tag !== '#');
+  const variants = {};
+  for (const platform of VARIANT_PLATFORMS) {
+    const variant = script.variants?.[platform];
+    if (!variant) continue;
+    variants[platform] = {
+      title: cleanField(variant.title, limits.variantTitle, true) || title,
+      caption: cleanField(variant.caption, limits.variantCaption) || caption,
+      hashtags: (variant.hashtags || [])
+        .map((tag) => applyToneReplacements(tag, language, true).replace(/\s+/g, '').replace(/#+/g, '#'))
+        .filter((tag) => tag && tag !== '#')
+        .slice(0, limits.hashtags),
+    };
+  }
+  const risk = script.risk || assessRisk({ title: '', summary: '' }, { ...script, scenes, title, caption }, language);
   return {
     ...script,
     cover: scenes[0].headline,
@@ -292,18 +406,24 @@ export function enforceTone(script, language) {
     caption,
     tips: cleanField(script.tips, limits.tips),
     hashtags,
+    variants: Object.keys(variants).length ? variants : script.variants || {},
+    risk,
     scenes,
   };
 }
 
-function buildScriptResponse(script, { research, researchError, platform, targetDuration, language, toneSanitized = false }) {
+function buildScriptResponse(
+  script,
+  { research, researchError, platform, targetDuration, language, toneSanitized = false, bilingual = false, translationError = null },
+) {
   const refs = (research?.pages || []).slice(0, 5).map((page) => ({
     title: page.title,
     hostname: page.hostname,
     url: page.url,
   }));
+  const risk = script.risk || assessRisk({ title: '', summary: '' }, script, language);
   return {
-    script,
+    script: { ...script, risk },
     research: refs,
     meta: {
       platform,
@@ -314,6 +434,10 @@ function buildScriptResponse(script, { research, researchError, platform, target
       generatedAt: new Date().toISOString(),
       researchMode: research?.mode || null,
       researchError,
+      risk,
+      bilingual: Boolean(bilingual),
+      bilingualApplied: script.scenes.some((scene) => Boolean(scene.narrationAlt)),
+      ...(translationError ? { translationError } : {}),
       ...(toneSanitized ? { toneSanitized: true } : {}),
     },
   };
@@ -355,22 +479,32 @@ function buildChineseMessages({ news, platform, targetDuration, sceneCount, extr
   "title": "发布标题，12-22字，客观具体，有明确信息点；不用网络热词、夸张感叹或悬念式标题党",
   "scenes": [
     {
-      "kind": "hook | point | data | ending",
+      "kind": "hook | point | data | compare | timeline | quote | ending",
       "badge": "画面顶部标签，2-8字，中性短语（如 事件背景 / 关键数据）",
       "headline": "画面主标题，6-14字，事实性或中性陈述，不要换行符和特殊符号",
       "body": "画面辅助要点，8-26字，事实补充或关键数字",
       "highlight": "从 headline 里挑一个 2-8 字的关键词用于画面标红，必须原样出现在 headline 中",
-      "narration": "口播文案，平实口语，像同事转述一条重要消息；不要编号，不要 emoji，不要括号注释，陈述句句末带句号，问句用问号（字数严格按创作要求的范围）"
+      "narration": "口播文案，平实口语，像同事转述一条重要消息；不要编号，不要 emoji，不要括号注释，陈述句句末带句号，问句用问号（字数严格按创作要求的范围）",
+      "items": ["仅 compare / timeline 场景需要：compare 恰好 2 项对比要点（每项不超过 25 字），timeline 为 3-4 个按时间顺序的短步骤（每项不超过 25 字）；其他 kind 省略或空数组"],
+      "refs": [1, 2]
     }
   ],
   "caption": "发布文案，60-100字，客观概括事实与看点，不使用 emoji，最后用一个具体问题引导讨论",
   "hashtags": ["#话题1", "#话题2", "#话题3", "#话题4"],
-  "tips": "一句话发布建议（发布时间/封面/置顶评论等），30字以内"
+  "tips": "一句话发布建议（发布时间/封面/置顶评论等），30字以内",
+  "variants": {
+    "xiaohongshu": {"title": "小红书标题，客观具体，30字以内", "caption": "小红书笔记正文，客观概括事实与看点，不用 emoji，结尾提出一个具体问题", "hashtags": ["#话题1", "#话题2", "#话题3", "#话题4"]},
+    "douyin": {"title": "抖音短标题，客观直接，30字以内", "caption": "抖音发布文案，短句、事实优先，不用 emoji", "hashtags": ["#话题1", "#话题2", "#话题3"]},
+    "youtube": {"title": "YouTube Shorts 标题，客观具体，90 字符以内", "caption": "YouTube Shorts 描述，事实概括，不用 emoji", "hashtags": ["#Shorts", "#话题1", "#话题2"]}
+  }
 }
-6. 场景结构：第 1 个 kind 必须是 hook（用最重要的事实、关键数字或一个明确问题开场，3 秒内交代主题，禁止夸张悬念）；最后 1 个 kind 必须是 ending（给出克制的观点或提醒，并提一个问题引导讨论），ending 的 headline 不超过 10 字、body 不超过 14 字；中间场景 kind 在 point 与 data 之间交替。
+6. 场景结构：第 1 个 kind 必须是 hook（用最重要的事实、关键数字或一个明确问题开场，3 秒内交代主题，禁止夸张悬念）；最后 1 个 kind 必须是 ending（给出克制的观点或提醒，并提一个问题引导讨论），ending 的 headline 不超过 10 字、body 不超过 14 字；中间场景从 point / data / compare / timeline / quote 中选择最贴合内容的版式：普通要点用 point，关键数字/指标用 data，存在明确 A/B 对比时用 compare 并在 items 写 2 项，有清晰时间顺序（3-4 步）时用 timeline 并在 items 写步骤，引述当事人观点时用 quote（headline 写引语核心内容，body 写说话人/来源）。不要为了凑版式编造内容，不确定时用 point 或 data。
 7. narration 每个场景一句到两句，连起来完整流畅：开场事实 → 发生了什么 → 关键细节/数据 → 影响或争议 → 客观收束与讨论问题。headline 和 body 与 narration 意思对应，但不要逐字重复。
-8. 每个场景的 headline、body、narration 严格控制在要求长度内；问句以问号结尾，其余句子以句号结尾。
-9. hashtags 必须带 #，贴合内容，4 个左右，不使用浮夸话题。`;
+8. 每个场景的 headline、body、narration、items 严格控制在要求长度内；问句以问号结尾，其余句子以句号结尾。
+9. hashtags 必须带 #，贴合内容，4 个左右，不使用浮夸话题。
+10. refs：仅引用上方【检索到的相关资料】中出现的编号；标注支撑该场景事实或数字的资料编号（最多 3 个），不要编造编号；没有使用资料时输出空数组 []。
+11. 三个平台的 variants 都要写，风格差异自然但保持同一客观事实基调；禁止 emoji、感叹号和营销号口吻；hashtags 带 #。
+12. 敏感或争议议题（政治、法律、安全、隐私、健康等）只陈述已确认事实并注明来源，不做煽动性评价。`;
 
   const newsLines = [
     `标题：${news.title}`,
@@ -384,7 +518,7 @@ ${newsLines.join('\n')}
 ${buildResearchBlock(research, 'zh')}【创作要求】
 发布平台：${platformInfo.labels.zh}（${platformInfo.guidance.zh}）
 目标时长：约 ${targetDuration} 秒
-场景数量：共 ${sceneCount} 个场景（第 1 个 hook，最后 1 个 ending，中间 ${sceneCount - 2} 个 point/data 交替）
+场景数量：共 ${sceneCount} 个场景（第 1 个 hook，最后 1 个 ending，中间 ${sceneCount - 2} 个从 point/data/compare/timeline/quote 中选择，不确定时用 point 或 data）
 口播长度：每个场景的 narration 严格控制在 ${narrationRange.min}-${narrationRange.max} 字之间（约 4-6 秒口播），不要超过 ${narrationRange.max + 1} 字，以确保成片贴近目标时长
 补充要求：${extra?.trim() || '无'}
 
@@ -413,22 +547,32 @@ Follow these rules strictly:
   "title": "Post title, 8-12 words, factual and specific, with no clickbait or hype punctuation",
   "scenes": [
     {
-      "kind": "hook | point | data | ending",
+      "kind": "hook | point | data | compare | timeline | quote | ending",
       "badge": "Top screen label, 2-4 words, neutral (e.g. What Happened / Key Data)",
       "headline": "On-screen headline, 4-8 words (at most 48 characters), factual statement, no line breaks",
       "body": "Supporting on-screen line, 8-16 words, factual detail or key number",
       "highlight": "A 1-3 word phrase copied exactly from headline to highlight on screen",
-      "narration": "Spoken voiceover, plain conversational briefing style, no numbering, no emoji, no parenthetical notes, statements end with a period and questions with a question mark (use the word range in the brief)"
+      "narration": "Spoken voiceover, plain conversational briefing style, no numbering, no emoji, no parenthetical notes, statements end with a period and questions with a question mark (use the word range in the brief)",
+      "items": ["Only for compare / timeline scenes: compare takes exactly 2 concise comparison points (max 10 words each); timeline takes 3-4 chronological short steps (max 10 words each); omit or use [] for other kinds"],
+      "refs": [1, 2]
     }
   ],
   "caption": "Post caption, 40-80 words, factual summary of the story and why it matters, no emoji, ends with one concrete question inviting discussion",
   "hashtags": ["#Topic1", "#Topic2", "#Topic3", "#Topic4"],
-  "tips": "One publishing tip (timing, cover, pinned comment), under 20 words"
+  "tips": "One publishing tip (timing, cover, pinned comment), under 20 words",
+  "variants": {
+    "xiaohongshu": {"title": "Xiaohongshu title, factual and specific, max 30 characters or 10 words", "caption": "Xiaohongshu note body, factual summary and why it matters, no emoji, ends with a concrete question", "hashtags": ["#Topic1", "#Topic2", "#Topic3", "#Topic4"]},
+    "douyin": {"title": "Douyin short title, direct and factual, max 30 characters or 10 words", "caption": "Douyin post text, short factual sentences, no emoji", "hashtags": ["#Topic1", "#Topic2", "#Topic3"]},
+    "youtube": {"title": "YouTube Shorts title, factual and specific, max 90 characters", "caption": "YouTube Shorts description, factual summary, no emoji", "hashtags": ["#Shorts", "#Topic1", "#Topic2"]}
+  }
 }
-6. Structure: the first scene's kind must be hook (lead with the most important fact, a key number or a clear question within the first 3 seconds; no hype); the last scene's kind must be ending (measured takeaway plus one question for discussion), with headline at most 8 words and body at most 12 words; middle scenes alternate between point and data.
+6. Structure: the first scene's kind must be hook (lead with the most important fact, a key number or a clear question within the first 3 seconds; no hype); the last scene's kind must be ending (measured takeaway plus one question for discussion), with headline at most 8 words and body at most 12 words. For middle scenes choose the best visual layout from point / data / compare / timeline / quote: point for regular points, data for key figures or metrics, compare for a clear A/B comparison (provide exactly 2 items), timeline for a clear 3-4 step chronological sequence (provide 3-4 items), quote for a direct viewpoint or quotation (put the core quotation in headline and the speaker or source in body). Never invent content to force a layout; default to point or data when unsure.
 7. narration is the voiceover script; each scene is one or two short sentences. Together they form one smooth briefing: lead fact → what happened → key details / numbers → impact or debate → measured takeaway and question. headline and body are on-screen text that matches the narration without repeating it word-for-word.
 8. Respect every length limit strictly; overflowing text breaks the vertical video layout.
-9. Hashtags must start with #, be relevant, and number around four; avoid hype tags.`;
+9. Hashtags must start with #, be relevant, and number around four; avoid hype tags.
+10. refs: only use numbers shown in the RESEARCH NOTES above and list up to 3 source numbers that support the facts or numbers in that scene; use [] when no research source is used.
+11. Write all three platform variants. Adapt format and length naturally to each platform while keeping the same objective, factual tone. No emoji, exclamation marks, clickbait, or marketing language; hashtags must start with #.
+12. For sensitive or contested topics (politics, legal, security, privacy, health), state only confirmed facts with attribution and avoid inflammatory framing.`;
 
   const newsLines = [
     `Headline: ${news.title}`,
@@ -442,7 +586,7 @@ ${newsLines.join('\n')}
 ${buildResearchBlock(research, 'en')}[CREATIVE BRIEF]
 Platform: ${platformInfo.labels.en} (${platformInfo.guidance.en})
 Target duration: about ${targetDuration} seconds
-Scenes: ${sceneCount} scenes total (first scene hook, last scene ending, the ${sceneCount - 2} middle scenes alternate point and data)
+Scenes: ${sceneCount} scenes total (first scene hook, last scene ending, the ${sceneCount - 2} middle scenes choose from point/data/compare/timeline/quote; default to point or data when unsure)
 Voiceover length: keep each scene's narration between ${narrationRange.min} and ${narrationRange.max} words (roughly 4-6 seconds when spoken) and never exceed ${narrationRange.max + 1} words, so the final video stays close to the target duration
 Extra instructions: ${extra?.trim() || 'none'}
 
@@ -481,7 +625,65 @@ function findHighlight(headline, rawHighlight) {
   return headline.slice(index, index + rawHighlight.length);
 }
 
-function normalizeScript(raw, { news, platform, targetDuration, sceneCount, language }) {
+export function buildVariants(script, language, limits = SCRIPT_LIMITS[language] || SCRIPT_LIMITS.zh) {
+  const clean = (value, maxLength) => cleanString(value, maxLength, language === 'en');
+  const title = clean(script.title, limits.variantTitle);
+  const caption = clean(script.caption, limits.variantCaption);
+  const baseHashtags = normalizeHashtags(script.hashtags).slice(0, limits.hashtags);
+  const xhsTitle = clean(script.title, Math.min(limits.variantTitle, language === 'zh' ? 30 : 90));
+  const douyinTitle = clean(script.title, Math.min(limits.variantTitle, language === 'zh' ? 22 : 70));
+  const youtubeTitle = clean(script.title, Math.min(limits.variantTitle, language === 'zh' ? 38 : 90));
+  return {
+    xiaohongshu: {
+      title: xhsTitle || title,
+      caption,
+      hashtags: baseHashtags,
+    },
+    douyin: {
+      title: douyinTitle || title,
+      caption: clean(script.caption, language === 'zh' ? 160 : 280),
+      hashtags: baseHashtags.slice(0, 4),
+    },
+    youtube: {
+      title: youtubeTitle || title,
+      caption: clean(script.caption, limits.variantCaption),
+      hashtags: normalizeHashtags([...baseHashtags.slice(0, 4), '#Shorts']).slice(0, limits.hashtags),
+    },
+  };
+}
+
+function normalizeVariant(raw, fallback, limits) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const title = cleanString(src.title, limits.variantTitle, false) || fallback.title;
+  const caption = cleanString(src.caption, limits.variantCaption, false) || fallback.caption;
+  const tags = normalizeHashtags(src.hashtags).slice(0, limits.hashtags);
+  return {
+    title,
+    caption,
+    hashtags: tags.length ? tags : fallback.hashtags,
+  };
+}
+
+function defaultBadgeFor(kind, index, language) {
+  if (language === 'en') {
+    if (kind === 'hook') return 'Key Update';
+    if (kind === 'ending') return 'Takeaway';
+    if (kind === 'data') return 'Key Data';
+    if (kind === 'compare') return 'Comparison';
+    if (kind === 'timeline') return 'Timeline';
+    if (kind === 'quote') return 'In Quote';
+    return `Point 0${index}`;
+  }
+  if (kind === 'hook') return '事件要点';
+  if (kind === 'ending') return '总结';
+  if (kind === 'data') return '关键数据';
+  if (kind === 'compare') return '对比';
+  if (kind === 'timeline') return '时间线';
+  if (kind === 'quote') return '观点';
+  return `要点 0${index}`;
+}
+
+export function normalizeScript(raw, { news, platform, targetDuration, sceneCount, language, researchPageCount = 0 }) {
   const limits = SCRIPT_LIMITS[language] || SCRIPT_LIMITS.zh;
   const clean = (value, maxLength) => cleanString(value, maxLength, language === 'en');
   const polishQuestion = (value) =>
@@ -492,7 +694,7 @@ function normalizeScript(raw, { news, platform, targetDuration, sceneCount, lang
     throw new Error(language === 'en' ? 'Script has no scenes' : '脚本缺少 scenes');
   }
 
-  const scenes = rawScenes
+  let scenes = rawScenes
     .slice(0, 12)
     .map((scene) => {
       const narration = clean(scene?.narration, limits.narration);
@@ -503,14 +705,29 @@ function normalizeScript(raw, { news, platform, targetDuration, sceneCount, lang
       const body = clean(scene?.body, limits.body);
       const highlight = findHighlight(headline, clean(scene?.highlight, limits.highlight));
       const badge = clean(scene?.badge, limits.badge);
-      return {
-        kind: ['hook', 'point', 'data', 'ending'].includes(scene?.kind) ? scene.kind : 'point',
+      const items = (Array.isArray(scene?.items) ? scene.items : Array.isArray(scene?.points) ? scene.points : [])
+        .map((item) => clean(item, limits.item))
+        .filter(Boolean)
+        .slice(0, limits.items);
+      const refs = (Array.isArray(scene?.refs) ? scene.refs : [])
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= researchPageCount)
+        .filter((n, i, arr) => arr.indexOf(n) === i)
+        .slice(0, 3);
+      const candidateKind = SCENE_KINDS.includes(scene?.kind) ? scene.kind : 'point';
+      const next = {
+        kind: candidateKind,
         badge,
         headline,
         body,
         highlight,
         narration: polishQuestion(narration || headline),
+        refs,
       };
+      if (items.length) next.items = items;
+      const narrationAlt = clean(scene?.narrationAlt, limits.narration);
+      if (narrationAlt) next.narrationAlt = polishQuestion(narrationAlt);
+      return next;
     });
 
   if (scenes.length > sceneCount + 2) scenes.length = sceneCount + 2;
@@ -519,27 +736,20 @@ function normalizeScript(raw, { news, platform, targetDuration, sceneCount, lang
   }
 
   scenes.forEach((scene, index) => {
-    if (index === 0) scene.kind = 'hook';
-    else if (index === scenes.length - 1) scene.kind = 'ending';
-    else if (!['point', 'data'].includes(scene.kind)) scene.kind = index % 2 === 0 ? 'point' : 'data';
-  });
-
-  scenes.forEach((scene, index) => {
-    if (scene.badge) return;
-    if (language === 'en') {
-      if (scene.kind === 'hook') scene.badge = 'Key Update';
-      else if (scene.kind === 'ending') scene.badge = 'Takeaway';
-      else if (scene.kind === 'data') scene.badge = 'Key Data';
-      else scene.badge = `Point 0${index}`;
-    } else if (scene.kind === 'hook') {
-      scene.badge = '事件要点';
-    } else if (scene.kind === 'ending') {
-      scene.badge = '总结';
-    } else if (scene.kind === 'data') {
-      scene.badge = '关键数据';
+    if (index === 0) {
+      scene.kind = 'hook';
+    } else if (index === scenes.length - 1) {
+      scene.kind = 'ending';
     } else {
-      scene.badge = `要点 0${index}`;
+      if (scene.kind === 'compare' && (scene.items || []).length < 2) scene.kind = index % 2 === 0 ? 'point' : 'data';
+      if (scene.kind === 'timeline' && (scene.items || []).length < 2) scene.kind = index % 2 === 0 ? 'point' : 'data';
+      if (!MIDDLE_KINDS.includes(scene.kind)) scene.kind = index % 2 === 0 ? 'point' : 'data';
+      if (scene.kind === 'compare') scene.items = (scene.items || []).slice(0, 2);
+      if (scene.kind === 'timeline') scene.items = (scene.items || []).slice(0, 4);
+      if (!['compare', 'timeline'].includes(scene.kind)) delete scene.items;
     }
+    if (!scene.badge) scene.badge = defaultBadgeFor(scene.kind, index, language);
+    if (scene.kind === 'hook' || scene.kind === 'ending') delete scene.items;
   });
 
   const hashtags = normalizeHashtags(raw.hashtags).slice(0, limits.hashtags);
@@ -561,15 +771,60 @@ function normalizeScript(raw, { news, platform, targetDuration, sceneCount, lang
       ? 'Post within 6 hours of the story breaking and pin a comment to spark discussion.'
       : '建议在热点发生后 6 小时内发布，置顶评论补充你的观点引导讨论。');
 
-  return {
+  const baseScript = {
     cover,
     title,
     scenes,
     caption,
     hashtags,
     tips,
+  };
+  const fallbackVariants = buildVariants(baseScript, language, limits);
+  const rawVariants = raw.variants && typeof raw.variants === 'object' ? raw.variants : {};
+  const variants = {};
+  for (const platformKey of VARIANT_PLATFORMS) {
+    variants[platformKey] = normalizeVariant(rawVariants[platformKey], fallbackVariants[platformKey], limits);
+  }
+  baseScript.variants = variants;
+
+  return {
+    ...baseScript,
     meta: { platform, targetDuration, sceneCount: scenes.length, language },
   };
+}
+
+export async function translateNarrations(scenes, sourceLanguage) {
+  const targetLanguage = sourceLanguage === 'en' ? 'zh' : 'en';
+  const targetLabel = targetLanguage === 'zh' ? 'Simplified Chinese' : 'English';
+  const limits = SCRIPT_LIMITS[targetLanguage] || SCRIPT_LIMITS.zh;
+  const lines = scenes.map((scene) => scene.narration);
+  const system = `You are a professional news translator. Translate each voiceover line into ${targetLabel}.
+Keep company, product, and people names in their commonly used form. Keep the tone objective, plain, fact-first, like a newsroom briefing. No emoji, no exclamation marks, no clickbait, no marketing language or AI-style filler.
+Return only one valid JSON object in this exact shape: {"translations":["translated line 1","translated line 2"]} with exactly ${lines.length} strings in the same order, and nothing else.`;
+  const user = `Translate each item in this JSON array line by line:\n${JSON.stringify(lines)}`;
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const content = await chat(
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        { temperature: attempt === 0 ? 0.15 : 0.05, maxTokens: 1800, search: false },
+      );
+      const parsed = extractJsonObject(content);
+      const rows = Array.isArray(parsed?.translations) ? parsed.translations : null;
+      if (!rows || rows.length !== lines.length) throw new Error('Translation response shape mismatch');
+      return rows.map((row, index) => {
+        const rawText = cleanString(row, limits.narration, targetLanguage === 'en');
+        const toned = applyToneReplacements(rawText, targetLanguage, false);
+        return toned || cleanString(lines[index], limits.narration, targetLanguage === 'en');
+      });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Subtitle translation failed');
 }
 
 export async function generateScript(input = {}) {
@@ -588,6 +843,7 @@ export async function generateScript(input = {}) {
   const targetDuration = pickDuration(input.targetDuration);
   const sceneCount = sceneCountForDuration(targetDuration);
   const extra = cleanString(input.extra, 300);
+  const bilingual = Boolean(input.bilingual);
 
   let research = null;
   let researchError = null;
@@ -597,6 +853,7 @@ export async function generateScript(input = {}) {
   } catch (err) {
     researchError = err.message;
   }
+  const researchPageCount = Math.min(5, research?.pages?.length || 0);
 
   const overheadSeconds = sceneCount * 0.15 + (sceneCount - 1) * 0.5 + 2.4;
   const speechBudget = Math.max(8, targetDuration - overheadSeconds);
@@ -622,6 +879,32 @@ export async function generateScript(input = {}) {
     research,
     narrationRange,
   });
+
+  const finalize = async (script, { toneSanitized = false } = {}) => {
+    let outputScript = { ...script, risk: assessRisk(news, script, language) };
+    let translationError = null;
+    if (bilingual) {
+      try {
+        const translations = await translateNarrations(script.scenes, language);
+        outputScript = {
+          ...outputScript,
+          scenes: script.scenes.map((scene, index) => ({ ...scene, narrationAlt: translations[index] })),
+        };
+      } catch (err) {
+        translationError = err.message;
+      }
+    }
+    return buildScriptResponse(outputScript, {
+      research,
+      researchError,
+      platform,
+      targetDuration,
+      language,
+      toneSanitized,
+      bilingual,
+      translationError,
+    });
+  };
 
   let lastError = null;
   let pendingToneIssues = [];
@@ -649,21 +932,22 @@ export async function generateScript(input = {}) {
         : messages;
       const content = await chat(attemptMessages, {
         temperature: attempt === 0 ? 0.55 : 0.25,
-        maxTokens: language === 'en' ? 2600 : 3200,
+        maxTokens: language === 'en' ? 3900 : 4500,
         search: false,
       });
       const raw = extractJsonObject(content);
       sawParseError = false;
-      const script = normalizeScript(raw, { news, platform, targetDuration, sceneCount, language });
+      const script = normalizeScript(raw, {
+        news,
+        platform,
+        targetDuration,
+        sceneCount,
+        language,
+        researchPageCount,
+      });
       const issues = findToneIssues(script, language);
       if (!issues.length) {
-        return buildScriptResponse(script, {
-          research,
-          researchError,
-          platform,
-          targetDuration,
-          language,
-        });
+        return await finalize(script, { toneSanitized: false });
       }
       fallbackScript = script;
       pendingToneIssues = issues;
@@ -677,14 +961,7 @@ export async function generateScript(input = {}) {
   }
   if (fallbackScript) {
     const sanitized = enforceTone(fallbackScript, language);
-    return buildScriptResponse(sanitized, {
-      research,
-      researchError,
-      platform,
-      targetDuration,
-      language,
-      toneSanitized: true,
-    });
+    return await finalize(sanitized, { toneSanitized: true });
   }
   throw new Error(
     language === 'en'

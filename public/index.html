@@ -33,6 +33,7 @@
             <button type="button" data-lang="zh">中文</button>
             <button type="button" data-lang="en" class="active">EN</button>
           </div>
+          <button class="ghost-btn" id="settingsBtn" type="button" data-i18n="header.settings">Settings</button>
           <button class="ghost-btn" id="refreshNewsBtn" type="button" data-i18n="header.refresh">Refresh</button>
         </div>
       </div>
@@ -41,7 +42,7 @@
     <main class="page">
       <section class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">LLM SCRIPT · BAILIAN TTS · HYPERFRAMES 1080×1920</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">MULTI-LLM SCRIPT · MULTI-TTS VOICE · HYPERFRAMES 1080×1920</p>
           <h1 data-i18n-html="hero.titleHtml">Today’s global tech headlines,<br />built into a vertical explainer you can post.</h1>
           <p class="hero-sub" data-i18n="hero.sub">Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → pick a Bailian TTS voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.</p>
           <div class="pipeline-strip">
@@ -87,6 +88,16 @@
               />
             </div>
           </div>
+          <div class="news-tools">
+            <button type="button" class="mini-btn" id="newsSortBtn" data-i18n="news.sortRecommended">Sort: Recommended</button>
+            <button type="button" class="mini-btn" id="batchModeBtn" data-i18n="news.batchSelect">Batch select</button>
+          </div>
+          <div class="batch-bar hidden" id="batchBar">
+            <span id="batchSelectedCount">0 selected</span>
+            <button type="button" class="primary-btn small" id="batchStartBtn" data-i18n="news.batchGenerate">Generate selected</button>
+            <button type="button" class="secondary-btn small" id="autoBatchBtn" data-i18n="news.autoPick">Auto-pick &amp; generate</button>
+            <button type="button" class="text-btn" id="batchClearBtn" data-i18n="news.batchClear">Clear</button>
+          </div>
           <div class="chip-row" id="categoryChips" role="tablist" aria-label="News categories">
             <button type="button" class="chip active" data-cat="all" data-i18n="category.all">All</button>
             <button type="button" class="chip" data-cat="open" data-i18n="category.open">Open Models</button>
@@ -124,6 +135,7 @@
 
           <div id="configView" class="studio-view hidden">
             <div class="selected-news" id="selectedNews"></div>
+            <div class="model-info-card hidden" id="modelInfoCard"></div>
 
             <div class="form-block">
               <label class="form-label" data-i18n="config.platform">Platform</label>
@@ -163,9 +175,24 @@
 
             <div class="form-block">
               <div class="form-label-row">
+                <label class="form-label" data-i18n="config.voiceLanguage">Voiceover language</label>
+                <span class="hint" data-i18n="config.voiceLanguageHint">Can differ from the screen text language</span>
+              </div>
+              <div class="segmented" id="voiceLanguageOptions">
+                <button type="button" data-voice-lang="zh">中文</button>
+                <button type="button" data-voice-lang="en">English</button>
+              </div>
+              <label class="check-row" for="bilingualToggle">
+                <input type="checkbox" id="bilingualToggle" />
+                <span data-i18n="config.bilingual">Bilingual subtitles (show both languages)</span>
+              </label>
+            </div>
+
+            <div class="form-block">
+              <div class="form-label-row">
                 <label class="form-label">
                   <span data-i18n="config.voice">Voice</span>
-                  <span class="hint" data-i18n="config.voiceHint">Bailian TTS</span>
+                  <span class="hint" id="voiceProviderHint" data-i18n="config.voiceHint">TTS provider</span>
                 </label>
                 <span class="voice-hint" id="selectedVoiceHint">—</span>
               </div>
@@ -199,6 +226,22 @@
               ></textarea>
             </div>
 
+            <div class="form-block">
+              <label class="form-label" data-i18n="config.audio">Music &amp; sound effects</label>
+              <div class="audio-row">
+                <select id="bgmSelect">
+                  <option value="none" data-i18n="audio.none">No background music</option>
+                  <option value="tech-pulse" data-i18n="audio.techPulse">Tech pulse</option>
+                  <option value="calm-pad" data-i18n="audio.calmPad">Calm pad</option>
+                  <option value="minimal-beat" data-i18n="audio.minimalBeat">Minimal beat</option>
+                </select>
+                <label class="check-row" for="sfxToggle">
+                  <input type="checkbox" id="sfxToggle" checked />
+                  <span data-i18n="config.sfx">Intro chime &amp; transition whooshes</span>
+                </label>
+              </div>
+            </div>
+
             <button type="button" class="primary-btn" id="generateScriptBtn">Write the script</button>
             <button type="button" class="secondary-btn hidden" id="resumeScriptBtn" data-i18n="config.resume" style="margin-top: 8px">
               Back to script preview
@@ -213,6 +256,7 @@
             </div>
             <p class="view-title" data-i18n="script.title">Review the script</p>
             <p class="view-sub" data-i18n="script.sub">Edit the on-screen headlines, key points and voiceover lines below. The scene list scrolls; every length limit matches the safe layout. The first scene headline doubles as the cover line.</p>
+            <div id="riskBox" class="risk-box hidden"></div>
 
             <div class="field">
               <label for="editTitle" data-i18n="script.publishTitle">Post title</label>
@@ -235,6 +279,10 @@
 
             <div class="tips-box" id="tipsBox"></div>
 
+            <label class="fact-check" for="factCheckToggle">
+              <input type="checkbox" id="factCheckToggle" />
+              <span data-i18n="script.factCheckLabel">Before rendering, I have verified the facts, numbers, quotes and linked sources in this script.</span>
+            </label>
             <div class="script-actions">
               <button type="button" class="primary-btn" id="renderBtn">Confirm &amp; render video</button>
               <button type="button" class="secondary-btn" id="regenerateBtn">Regenerate script</button>
@@ -254,6 +302,7 @@
             <div class="progress-meta">
               <span id="progressPercent">0%</span>
               <span id="progressElapsed">00:00</span>
+              <button type="button" class="secondary-btn small hidden" id="cancelRenderBtn" data-i18n="rendering.cancel">Cancel render</button>
             </div>
             <ol class="steps-list" id="stepsList">
               <li data-step="tts" data-i18n="steps.tts">Synthesize voiceover</li>
@@ -267,6 +316,7 @@
               <div class="script-actions">
                 <button type="button" class="primary-btn" id="retryRenderBtn" data-i18n="rendering.backToEdit">Back to script</button>
                 <button type="button" class="secondary-btn" id="backToScriptErrorBtn" data-i18n="rendering.backToRegen">Regenerate script</button>
+                <button type="button" class="secondary-btn hidden" id="retryFailedJobBtn" data-i18n="rendering.retryJob">Retry this render job</button>
               </div>
             </div>
             <div class="log-box" id="logBox"></div>
@@ -278,12 +328,18 @@
               <span class="badge-ok" id="resultDoneBadge" data-i18n="result.done">Done</span>
             </div>
             <p class="result-meta" id="resultMeta"></p>
+            <div id="resultRisk"></div>
             <div class="result-video">
               <video id="resultVideo" controls playsinline preload="metadata"></video>
             </div>
             <div class="result-actions">
               <a class="primary-btn" id="downloadVideoBtn" download data-i18n="result.downloadVideo">Download MP4</a>
               <a class="secondary-btn" id="downloadCoverBtn" download data-i18n="result.downloadCover">Download cover</a>
+            </div>
+            <div class="result-actions secondary-actions result-extras">
+              <a class="secondary-btn" id="downloadSrtBtn" download data-i18n="result.downloadSrt">Subtitles .srt</a>
+              <a class="secondary-btn" id="downloadPublishBtn" download data-i18n="result.downloadPublish">Publish JSON</a>
+              <button type="button" class="primary-btn" id="downloadBundleBtn" data-i18n="result.downloadBundle">Download bundle (.zip)</button>
             </div>
 
             <div class="copy-block">
@@ -295,6 +351,19 @@
                 <p class="copy-title" id="resultCopyTitle"></p>
                 <p id="resultCaptionText"></p>
                 <div class="hash-row" id="resultHashtags"></div>
+              </div>
+            </div>
+
+            <div class="copy-block variant-block" id="variantBlock">
+              <div class="copy-head">
+                <span data-i18n="result.variantsLabel">Platform-specific copy</span>
+                <div id="variantTabs" class="variant-tabs"></div>
+              </div>
+              <div class="copy-card">
+                <p class="copy-title" id="variantTitle"></p>
+                <p id="variantCaption"></p>
+                <div class="hash-row" id="variantHashtags"></div>
+                <button type="button" class="mini-btn" id="copyVariantBtn" data-i18n="result.copyVariant">Copy this platform copy</button>
               </div>
             </div>
 
@@ -323,19 +392,51 @@
       </section>
 
 
-      <section class="panel leaderboard-panel" id="leaderboardSection" aria-label="LLM leaderboard">
+      <section class="panel leaderboard-panel" id="leaderboardSection" aria-label="LLM leaderboards">
         <div class="board-head">
           <div>
             <p class="kicker" data-i18n="board.kicker">MODEL SCORES</p>
-            <h2 data-i18n="board.title">LLM Leaderboard · LiveBench</h2>
-            <p class="panel-sub" id="boardSub">Loading the latest LiveBench scores…</p>
+            <h2 data-i18n="board.title">Model Leaderboards</h2>
+            <p class="panel-sub" id="boardSub">Loading leaderboards…</p>
           </div>
           <div class="board-actions">
-            <a class="mini-btn" href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">livebench.ai ↗</a>
-            <button class="ghost-btn" id="boardRefreshBtn" type="button" data-i18n="board.refresh">Refresh board</button>
+            <a class="mini-btn" id="boardSourceLink" href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">source ↗</a>
+            <button class="ghost-btn" id="boardRefreshBtn" type="button" data-i18n="board.refresh">Refresh boards</button>
           </div>
         </div>
+        <div class="board-tabs" id="boardTabs" role="tablist"></div>
         <div class="board-body" id="boardBody"></div>
+      </section>
+
+      <section class="panel model-panel" id="modelSection" aria-label="Open model info">
+        <div class="board-head">
+          <div>
+            <p class="kicker" data-i18n="model.kicker">OPEN MODELS</p>
+            <h2 data-i18n="model.title">Open model info card</h2>
+            <p class="panel-sub" id="modelSub" data-i18n="model.sub">Parameters, license, context length, quantization formats and VRAM estimates from Hugging Face</p>
+          </div>
+          <div class="board-actions model-actions">
+            <select id="modelTrendingSelect" aria-label="Trending HF models"></select>
+            <button class="ghost-btn" id="modelLookupBtn" type="button" data-i18n="model.load">Load model card</button>
+          </div>
+        </div>
+        <div class="model-card-body" id="modelCardBody"><div class="board-empty" data-i18n="model.empty">Trending open models will appear here.</div></div>
+      </section>
+
+      <section class="panel queue-panel" id="queueSection" aria-label="Batch queue and schedule">
+        <div class="board-head">
+          <div>
+            <p class="kicker" data-i18n="queue.kicker">QUEUE</p>
+            <h2 data-i18n="queue.title">Batch queue &amp; scheduled generation</h2>
+            <p class="panel-sub" id="automationStatus">Loading…</p>
+          </div>
+          <div class="board-actions">
+            <button class="ghost-btn" id="queueRefreshBtn" type="button" data-i18n="queue.refresh">Refresh queue</button>
+            <button class="primary-btn small" id="runAutomationBtn" type="button" data-i18n="queue.runAutomation">Auto-pick &amp; generate</button>
+          </div>
+        </div>
+        <div id="batchList" class="batch-list"></div>
+        <div id="jobQueueList" class="job-queue-list"></div>
       </section>
 
       <section class="recent hidden" id="recentSection">
@@ -353,8 +454,27 @@
       </footer>
     </main>
 
+    <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="kicker" data-i18n="settings.kicker">CONFIGURATION</p>
+            <h3 id="settingsHeading" data-i18n="settings.title">Settings</h3>
+          </div>
+          <button type="button" class="icon-btn" id="settingsCloseBtn" aria-label="Close">×</button>
+        </div>
+        <div class="settings-tabs" id="settingsTabs"></div>
+        <div class="settings-body" id="settingsBody"></div>
+        <div class="modal-foot">
+          <span id="settingsStatus" class="settings-status"></span>
+          <button type="button" class="primary-btn small" id="settingsSaveBtn" data-i18n="settings.save">Save settings</button>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <audio id="previewAudio" preload="none"></audio>
+    <audio id="sceneAudio" preload="none"></audio>
     <script src="/app.js" type="module"></script>
   </body>
 </html>

@@ -3,12 +3,49 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getNews } from './news.js';
-import { getLeaderboard } from './leaderboard.js';
+import { getNews, autoPickNews } from './news.js';
+import { getLeaderboards } from './leaderboards.js';
+import { getTrendingModels, getModelInfo } from './modelinfo.js';
 import { generateScript } from './script.js';
-import { listVoices, getVoicePreview, TTS_MODEL } from './voice.js';
-import { getLlmInfo } from './llm.js';
-import { createJob, getJob, listOutputs, OUTPUT_DIR } from './render.js';
+import { listVoices, getVoicePreview, getTtsInfo, getTtsCatalog, cloneVoice, synthesizeSpeechDetailed, TTS_MODEL } from './voice.js';
+import {
+  getLlmInfo,
+  getProviderCatalog,
+  testLlmConnection,
+  listOllamaModels,
+  resolveLlmConfig,
+  PROVIDER_CATALOG,
+} from './llm.js';
+import {
+  createJob,
+  getJobSummary,
+  listJobs,
+  listOutputs,
+  cancelJob,
+  retryJob,
+  getStorageInfo,
+  cleanupOutputs,
+  exportJobBundle,
+  OUTPUT_DIR,
+} from './render.js';
+import {
+  getStoredSettings,
+  getSafeSettings,
+  getSettingsMetadata,
+  updateSettings,
+  resetSettingsSection,
+  DATA_DIR,
+  TTS_PROVIDERS,
+} from './settings.js';
+import {
+  createBatch,
+  getBatch,
+  listBatches,
+  cancelBatch,
+  runAutomationNow,
+  getAutomationStatus,
+  startScheduler,
+} from './batch.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -32,6 +69,8 @@ const MIME = {
   '.wav': 'audio/wav',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  '.srt': 'application/x-subrip; charset=utf-8',
+  '.zip': 'application/zip',
 };
 
 function sendJson(res, status, payload) {
@@ -160,11 +199,81 @@ function withTimeout(promise, ms, label) {
   ]);
 }
 
+function keySourceFor(provider, mapKeys, spec) {
+  if (provider && mapKeys?.[provider]) return 'saved';
+  if (spec?.apiKeyEnv && process.env[spec.apiKeyEnv]) return 'env';
+  return 'none';
+}
+
+function keyAvailabilityMap(storedKeys, catalog) {
+  const map = {};
+  for (const spec of catalog) {
+    const envName = spec.apiKeyEnv || '';
+    map[spec.id] = {
+      saved: Boolean(storedKeys?.[spec.id]),
+      env: Boolean(envName && process.env[envName]),
+      envName,
+      needsKey: Boolean(spec.needsKey),
+      clone: Boolean(spec.clone),
+    };
+  }
+  return map;
+}
+
+function settingsResponse() {
+  const stored = getStoredSettings();
+  const safe = getSafeSettings();
+  const llmProvider = stored.llm.provider || (process.env.LLM_PROVIDER || 'bailian').toLowerCase();
+  const ttsProvider = stored.tts.provider || (process.env.TTS_PROVIDER || 'bailian').toLowerCase();
+  const llmSpec = PROVIDER_CATALOG[llmProvider] || null;
+  const ttsCatalog = getTtsCatalog();
+  const ttsSpec = ttsCatalog.find((item) => item.id === ttsProvider) || null;
+  return {
+    settings: {
+      ...safe,
+      llm: {
+        ...safe.llm,
+        keySource: keySourceFor(llmProvider, stored.llm.keys, llmSpec),
+        effectiveProvider: llmProvider,
+        modelByProvider: stored.llm.models,
+        baseUrlByProvider: stored.llm.baseUrls,
+        keyAvailability: keyAvailabilityMap(stored.llm.keys, getProviderCatalog()),
+      },
+      tts: {
+        ...safe.tts,
+        keySource: keySourceFor(ttsProvider, stored.tts.keys, ttsSpec),
+        effectiveProvider: ttsProvider,
+        modelByProvider: stored.tts.models,
+        baseUrlByProvider: stored.tts.baseUrls,
+        keyAvailability: keyAvailabilityMap(stored.tts.keys, ttsCatalog),
+      },
+    },
+    meta: getSettingsMetadata(),
+    llmProviders: getProviderCatalog(),
+    ttsProviders: ttsCatalog,
+    llm: getLlmInfo(),
+    tts: getTtsInfo(),
+  };
+}
+
+function stripPayload(job) {
+  if (!job) return job;
+  const { payload, ...rest } = job;
+  void payload;
+  return rest;
+}
+
 async function handleApi(req, res, url) {
   const { pathname, searchParams } = url;
 
   if (req.method === 'GET' && pathname === '/api/health') {
-    sendJson(res, 200, { ok: true, ttsModel: TTS_MODEL, llm: getLlmInfo(), time: new Date().toISOString() });
+    sendJson(res, 200, {
+      ok: true,
+      ttsModel: TTS_MODEL,
+      tts: getTtsInfo(),
+      llm: getLlmInfo(),
+      time: new Date().toISOString(),
+    });
     return;
   }
 
@@ -179,20 +288,135 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (req.method === 'POST' && pathname === '/api/news/auto-pick') {
+    try {
+      const body = await readJsonBody(req);
+      const { picked, payload } = await autoPickNews({
+        rules: { categories: body.categories || [], keywords: body.keywords || '', minScore: body.minScore ?? 0 },
+        count: body.count || 3,
+      });
+      sendJson(res, 200, {
+        items: picked,
+        dateLabel: payload.dateLabel,
+        dateLabelEn: payload.dateLabelEn,
+        dateISO: payload.dateISO,
+        updatedAt: payload.updatedAt,
+      });
+    } catch (err) {
+      sendError(res, 502, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/leaderboards') {
+    const force = searchParams.get('refresh') === '1';
+    const source = searchParams.get('source') || '';
+    try {
+      const payload = await getLeaderboards({ force, source });
+      sendJson(res, 200, payload);
+    } catch (err) {
+      sendError(res, 502, `Leaderboards fetch failed: ${err.message}`);
+    }
+    return;
+  }
+
   if (req.method === 'GET' && pathname === '/api/leaderboard') {
     const force = searchParams.get('refresh') === '1';
     try {
-      const payload = await getLeaderboard({ force });
-      sendJson(res, 200, payload);
+      const payload = await getLeaderboards({ force, source: 'livebench' });
+      const livebench = payload.sources.find((item) => item.id === 'livebench');
+      if (livebench?.ok === false) throw new Error(livebench.error || 'LiveBench unavailable');
+      sendJson(res, 200, {
+        version: livebench?.releaseLabel || '',
+        label: livebench?.releaseLabel || '',
+        categories: livebench?.categories || [],
+        models: livebench?.models || [],
+        history: livebench?.history || [],
+        updatedAt: livebench?.updatedAt,
+      });
     } catch (err) {
       sendError(res, 502, `Leaderboard fetch failed: ${err.message}`);
     }
     return;
   }
 
+  if (req.method === 'GET' && pathname === '/api/models/trending') {
+    try {
+      const payload = await getTrendingModels({ limit: Number(searchParams.get('limit') || 15), force: searchParams.get('refresh') === '1' });
+      sendJson(res, 200, payload);
+    } catch (err) {
+      sendError(res, 502, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/model-info') {
+    const modelId = searchParams.get('model') || '';
+    try {
+      const info = await getModelInfo(modelId, { force: searchParams.get('refresh') === '1' });
+      sendJson(res, 200, info);
+    } catch (err) {
+      sendError(res, err.status || 404, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/settings') {
+    sendJson(res, 200, settingsResponse());
+    return;
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/settings') {
+    try {
+      const body = await readJsonBody(req, 1024 * 1024);
+      updateSettings(body);
+      sendJson(res, 200, settingsResponse());
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/settings/reset') {
+    try {
+      const body = await readJsonBody(req);
+      resetSettingsSection(body.section);
+      sendJson(res, 200, settingsResponse());
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/llm/test') {
+    try {
+      const body = await readJsonBody(req);
+      const draft = body.llm && typeof body.llm === 'object' ? body.llm : body;
+      const result = await testLlmConnection(draft);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err.status || 500, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/ollama/models') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await listOllamaModels({ baseUrl: body.baseUrl || '', draft: body.llm || null });
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, 500, err.message);
+    }
+    return;
+  }
+
   if (req.method === 'GET' && pathname === '/api/voices') {
     try {
-      const payload = await listVoices({ force: searchParams.get('refresh') === '1' });
+      const payload = await listVoices({
+        force: searchParams.get('refresh') === '1',
+        provider: searchParams.get('provider') || '',
+      });
       sendJson(res, 200, payload);
     } catch (err) {
       sendError(res, 502, `获取音色列表失败：${err.message}`);
@@ -213,6 +437,57 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (req.method === 'POST' && pathname === '/api/tts/scene-preview') {
+    const out = path.join(DATA_DIR, 'tmp', `scene-preview-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`);
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const text = String(body.text || '').replace(/[\u200b-\u200f\ufeff]/g, '').trim();
+      if (!text) throw Object.assign(new Error('Scene narration text is empty'), { status: 400 });
+      if (text.length > 2000) throw Object.assign(new Error('Scene narration text is too long'), { status: 400 });
+      const voice = String(body.voice || '').trim();
+      if (!voice) throw Object.assign(new Error('TTS voice is required'), { status: 400 });
+      const rateRaw = Number(body.rate ?? 1);
+      const rate = Number.isFinite(rateRaw) ? Math.min(1.4, Math.max(0.7, Math.round(rateRaw * 100) / 100)) : 1;
+      const instruction = String(body.instruction || '').trim().slice(0, 160);
+      const language = body.language === 'en' ? 'en' : 'zh';
+      await fsp.mkdir(path.dirname(out), { recursive: true });
+      const result = await synthesizeSpeechDetailed({ text, voice, rate, instruction, language, out });
+      const audio = await fsp.readFile(out);
+      res.writeHead(200, {
+        'Content-Type': 'audio/mpeg',
+        'Content-Length': audio.length,
+        'Cache-Control': 'no-store',
+        'X-TTS-Provider': result.provider || '',
+        'X-TTS-Fallback': result.fallbackUsed ? '1' : '0',
+      });
+      res.end(audio);
+    } catch (err) {
+      sendError(res, err.status || 500, err.message || 'Scene voice preview failed');
+    } finally {
+      fsp.rm(out, { force: true }).catch(() => {});
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/voices/clone') {
+    try {
+      const body = await readJsonBody(req, 40 * 1024 * 1024);
+      const voice = await cloneVoice({
+        name: body.name,
+        audio: body.audio,
+        filename: body.filename || '',
+        mime: body.mime || '',
+        description: body.description || '',
+        language: body.language === 'zh' ? 'zh' : 'en',
+        provider: body.provider || '',
+      });
+      sendJson(res, 201, { voice });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message || 'Voice clone failed');
+    }
+    return;
+  }
+
   if (req.method === 'POST' && pathname === '/api/script') {
     try {
       const body = await readJsonBody(req);
@@ -229,7 +504,7 @@ async function handleApi(req, res, url) {
     try {
       const body = await readJsonBody(req);
       const job = createJob(body);
-      sendJson(res, 202, { jobId: job.id, job });
+      sendJson(res, 202, { jobId: job.id, job: getJobSummary(job.id) });
     } catch (err) {
       const status = err.status || 400;
       sendError(res, status, err.message || '创建渲染任务失败');
@@ -239,8 +514,9 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && pathname === '/api/jobs') {
     try {
-      const metas = await listOutputs(12);
-      sendJson(res, 200, { jobs: metas });
+      const limit = Math.max(1, Math.min(100, Number(searchParams.get('limit') || 30)));
+      const list = await listJobs(limit);
+      sendJson(res, 200, { jobs: list });
     } catch (err) {
       sendError(res, 500, err.message);
     }
@@ -249,23 +525,116 @@ async function handleApi(req, res, url) {
 
   const jobMatch = pathname.match(/^\/api\/jobs\/([A-Za-z0-9_-]+)$/);
   if (req.method === 'GET' && jobMatch) {
-    const job = getJob(jobMatch[1]);
+    const job = getJobSummary(jobMatch[1]);
     if (!job) {
       sendError(res, 404, '任务不存在');
       return;
     }
-    sendJson(res, 200, {
-      id: job.id,
-      status: job.status,
-      step: job.step,
-      progress: job.progress,
-      detail: job.detail,
-      logs: job.logs,
-      error: job.error,
-      createdAt: job.createdAt,
-      finishedAt: job.finishedAt,
-      result: job.result,
-    });
+    sendJson(res, 200, job);
+    return;
+  }
+
+  const jobActionMatch = pathname.match(/^\/api\/jobs\/([A-Za-z0-9_-]+)\/(cancel|retry|export)$/);
+  if (req.method === 'POST' && jobActionMatch) {
+    const [, id, action] = jobActionMatch;
+    try {
+      if (action === 'cancel') {
+        cancelJob(id);
+        sendJson(res, 200, { job: getJobSummary(id) });
+        return;
+      }
+      if (action === 'retry') {
+        const job = retryJob(id);
+        sendJson(res, 202, { jobId: job.id, job: getJobSummary(job.id) });
+        return;
+      }
+      const bundle = await exportJobBundle(id);
+      const { meta, ...rest } = bundle;
+      void meta;
+      sendJson(res, 200, rest);
+      return;
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/storage') {
+    try {
+      sendJson(res, 200, await getStorageInfo());
+    } catch (err) {
+      sendError(res, 500, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/cleanup') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await cleanupOutputs({ keep: body.keep });
+      sendJson(res, 200, { ...result, storage: await getStorageInfo() });
+    } catch (err) {
+      sendError(res, err.status || 500, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/batch') {
+    try {
+      const body = await readJsonBody(req, 4 * 1024 * 1024);
+      const batch = await createBatch(body);
+      sendJson(res, 202, { batchId: batch.id, batch });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/batch/auto') {
+    try {
+      const body = await readJsonBody(req);
+      const batch = await runAutomationNow(body && Object.keys(body).length ? body : undefined);
+      sendJson(res, 202, { batchId: batch.id, batch });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/batches') {
+    try {
+      const limit = Math.max(1, Math.min(50, Number(searchParams.get('limit') || 20)));
+      sendJson(res, 200, { batches: listBatches(limit) });
+    } catch (err) {
+      sendError(res, 500, err.message);
+    }
+    return;
+  }
+
+  const batchMatch = pathname.match(/^\/api\/batches\/([A-Za-z0-9_-]+)$/);
+  if (req.method === 'GET' && batchMatch) {
+    const batch = getBatch(batchMatch[1]);
+    if (!batch) {
+      sendError(res, 404, 'Batch not found');
+      return;
+    }
+    sendJson(res, 200, batch);
+    return;
+  }
+
+  const batchCancelMatch = pathname.match(/^\/api\/batches\/([A-Za-z0-9_-]+)\/cancel$/);
+  if (req.method === 'POST' && batchCancelMatch) {
+    try {
+      const batch = cancelBatch(batchCancelMatch[1]);
+      sendJson(res, 200, { batch });
+    } catch (err) {
+      sendError(res, err.status || 400, err.message);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/automation') {
+    sendJson(res, 200, getAutomationStatus());
     return;
   }
 
@@ -295,7 +664,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       // Only expose finished deliverables and covers, not the raw project/scene sources.
-      const allowed = /^[A-Za-z0-9_-]+\/(video\.mp4|cover\.jpg|meta\.json)$/.test(relPath);
+      const allowed = /^[A-Za-z0-9_-]+\/(video\.mp4|cover\.jpg|meta\.json|subtitles\.srt|publish\.json|bundle\.zip)$/.test(relPath);
       if (!allowed) {
         sendError(res, 404, '文件不存在');
         return;
@@ -308,7 +677,9 @@ const server = http.createServer(async (req, res) => {
       const [jobId, fileName] = relPath.split('/');
       const ext = path.extname(fileName);
       const downloadName =
-        url.searchParams.get('download') === '1' ? `news2frame-${jobId}${ext === '.mp4' ? '.mp4' : ext === '.jpg' ? '.jpg' : '.json'}` : undefined;
+        url.searchParams.get('download') === '1'
+          ? `news2frame-${jobId}${ext === '.mp4' ? '.mp4' : ext === '.jpg' ? '.jpg' : ext === '.zip' ? '.zip' : ext === '.srt' ? '.srt' : '.json'}`
+          : undefined;
       await serveFile(req, res, filePath, { downloadName });
       return;
     }
@@ -348,8 +719,12 @@ server.on('error', (err) => {
 server.listen(PORT, HOST, () => {
   console.log(`\n  News2Frame 已启动 → http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
   console.log(`  新闻源：TechCrunch / The Verge / Ars Technica / WIRED / MIT / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM / Hacker News 等 18 个`);
-  console.log(`  LLM 评分榜：LiveBench（livebench.ai）`);
+  console.log(`  LLM 评分榜：LiveBench / LMArena / Artificial Analysis / SWE-bench / OpenCompass`);
   const llm = getLlmInfo();
-  console.log(`  LLM：${llm.configured ? `${llm.label} · ${llm.model}` : `未配置（${llm.error}）`} | 联网检索：${llm.configured ? llm.research : '—'}`);
-  console.log(`  TTS 模型：${TTS_MODEL}\n`);
+  const tts = getTtsInfo();
+  console.log(`  LLM：${llm.configured ? `${llm.label} · ${llm.model} · research ${llm.research}` : `未配置（${llm.error}）`}`);
+  console.log(`  TTS：${tts.configured ? `${tts.label} · ${tts.model}` : `未配置（${tts.error}）`}`);
+  if (!tts.configured) console.log(`  （TTS 配置可在网页 Settings 中修改）`);
+  startScheduler();
+  console.log('  自动排期已启动（在 Settings → Automation 中开启每日定时生成）\n');
 });

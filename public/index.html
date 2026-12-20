@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>News2Frame · Turn global tech headlines into vertical explainer videos</title>
+    <meta id="metaDesc" name="description" content="Aggregates 18 global tech and open-source AI sources (Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more) plus the LiveBench LLM leaderboard, writes a script in English or Chinese with an LLM, narrates it with Bailian TTS, and renders a 1080×1920 vertical explainer for Xiaohongshu, Douyin and YouTube Shorts with HyperFrames." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff3b5c'/%3E%3Cstop offset='1' stop-color='%23ff8a3d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='32' y='45' font-size='38' font-weight='800' text-anchor='middle' fill='%23fff' font-family='PingFang SC,sans-serif'%3E帧%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-glow" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark">帧</div>
+          <div class="brand-text">
+            <div class="brand-name" id="brandName" data-i18n-html="brand.name">News2Frame</div>
+            <div class="brand-tag" data-i18n="brand.tag">Global tech news → vertical explainer videos</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="date-pill">
+            <span id="dateLabel">Loading…</span>
+            <span class="dot"></span>
+            <span id="updatedAt">Connecting to news sources</span>
+          </div>
+          <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+            <button type="button" data-lang="zh">中文</button>
+            <button type="button" data-lang="en" class="active">EN</button>
+          </div>
+          <button class="ghost-btn" id="refreshNewsBtn" type="button" data-i18n="header.refresh">Refresh</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">LLM SCRIPT · BAILIAN TTS · HYPERFRAMES 1080×1920</p>
+          <h1 data-i18n-html="hero.titleHtml">Today’s global tech headlines,<br />built into a vertical explainer you can post.</h1>
+          <p class="hero-sub" data-i18n="hero.sub">Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → pick a Bailian TTS voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.</p>
+          <div class="pipeline-strip">
+            <span><b>01</b> <span data-i18n="hero.step1">Pick a tech story</span></span>
+            <i>→</i>
+            <span><b>02</b> <span data-i18n="hero.step2">Choose platform &amp; voice</span></span>
+            <i>→</i>
+            <span><b>03</b> <span data-i18n="hero.step3">Confirm script, get video</span></span>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="phone-mock">
+            <div class="phone-notch"></div>
+            <div class="phone-screen">
+              <div class="mock-glow"></div>
+              <div class="mock-grid"></div>
+              <div class="mock-badge" data-i18n="mock.badge">TECH TODAY · 01</div>
+              <div class="mock-title" data-i18n-html="mock.titleHtml">AI chip ban:<br /><span>who really wins?</span></div>
+              <div class="mock-body" data-i18n="mock.body">The whole story in 60 seconds</div>
+              <div class="mock-caption" data-i18n="mock.caption">Global tech news, explained in English or Chinese.</div>
+              <div class="mock-progress"><span></span></div>
+            </div>
+          </div>
+          <div class="mock-chip chip-a">1080 × 1920</div>
+          <div class="mock-chip chip-b" data-i18n="mock.chipB">EN / 中文 · synced captions</div>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <section class="panel news-panel" aria-label="Today's tech news">
+          <div class="panel-head">
+            <div>
+              <h2 data-i18n="news.title">Today’s Tech News</h2>
+              <p class="panel-sub" id="newsCount">Fetching global tech outlets…</p>
+            </div>
+            <div class="news-search">
+              <input
+                id="newsSearch"
+                type="search"
+                placeholder="Search headlines"
+                data-i18n-placeholder="news.searchPlaceholder"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+          <div class="chip-row" id="categoryChips" role="tablist" aria-label="News categories">
+            <button type="button" class="chip active" data-cat="all" data-i18n="category.all">All</button>
+            <button type="button" class="chip" data-cat="open" data-i18n="category.open">Open Models</button>
+            <button type="button" class="chip" data-cat="benchmark" data-i18n="category.benchmark">Benchmarks</button>
+            <button type="button" class="chip" data-cat="local" data-i18n="category.local">Local AI</button>
+            <button type="button" class="chip" data-cat="ai" data-i18n="category.ai">AI</button>
+            <button type="button" class="chip" data-cat="hardware" data-i18n="category.hardware">Hardware</button>
+            <button type="button" class="chip" data-cat="software" data-i18n="category.software">Software &amp; Security</button>
+            <button type="button" class="chip" data-cat="business" data-i18n="category.business">Business</button>
+            <button type="button" class="chip" data-cat="science" data-i18n="category.science">Science</button>
+          </div>
+          <div class="news-list" id="newsList" aria-live="polite"></div>
+          <button type="button" class="load-more hidden" id="loadMoreNews">Show more</button>
+        </section>
+
+        <section class="panel studio-panel" id="studioPanel" aria-label="Studio">
+          <div class="studio-head">
+            <div>
+              <p class="kicker" data-i18n="studio.kicker">Studio</p>
+              <h2 id="studioTitle">Pick a story to get started</h2>
+            </div>
+            <span class="studio-step" id="studioStep">Step 0 / 4</span>
+          </div>
+
+          <div id="studioEmpty" class="studio-empty">
+            <div class="empty-icon">→</div>
+            <h3 data-i18n="empty.title">Pick a global tech story on the left</h3>
+            <p data-i18n="empty.desc">Then choose the platform, duration, TTS voice and speed, and let the LLM draft a script in English or Chinese.</p>
+            <ul class="empty-list">
+              <li><b>1</b><span data-i18n="empty.step1">Fresh coverage from 18 sources — TechCrunch, The Verge, Ars Technica, WIRED, MIT, Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more — plus the LiveBench LLM leaderboard</span></li>
+              <li><b>2</b><span data-i18n="empty.step2">The LLM researches the story and writes a hook, key points and an interaction prompt in English or Chinese</span></li>
+              <li><b>3</b><span data-i18n="empty.step3">Scene-by-scene TTS voiceover and a 9:16 vertical video rendered by HyperFrames</span></li>
+            </ul>
+          </div>
+
+          <div id="configView" class="studio-view hidden">
+            <div class="selected-news" id="selectedNews"></div>
+
+            <div class="form-block">
+              <label class="form-label" data-i18n="config.platform">Platform</label>
+              <div class="platform-grid" id="platformOptions">
+                <button type="button" class="option-card active" data-platform="xiaohongshu">
+                  <strong data-i18n="platform.xiaohongshu.name">Xiaohongshu</strong>
+                  <span data-i18n="platform.xiaohongshu.desc">Objective · structured · save-worthy</span>
+                </button>
+                <button type="button" class="option-card" data-platform="douyin">
+                  <strong data-i18n="platform.douyin.name">Douyin</strong>
+                  <span data-i18n="platform.douyin.desc">Tight pacing · direct · factual</span>
+                </button>
+                <button type="button" class="option-card" data-platform="youtube">
+                  <strong data-i18n="platform.youtube.name">YouTube Shorts</strong>
+                  <span data-i18n="platform.youtube.desc">Global vertical · clear facts · subscribe-driven</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-block">
+              <label class="form-label" data-i18n="config.duration">Duration</label>
+              <div class="segmented" id="durationOptions">
+                <button type="button" data-duration="30">
+                  <span data-i18n="duration.30">30 sec</span>
+                  <small data-i18n="duration.30sub">~5 scenes</small>
+                </button>
+                <button type="button" data-duration="45" class="active">
+                  <span data-i18n="duration.45">45 sec</span>
+                  <small data-i18n="duration.45sub">~7 scenes</small>
+                </button>
+                <button type="button" data-duration="60">
+                  <span data-i18n="duration.60">60 sec</span>
+                  <small data-i18n="duration.60sub">~9 scenes</small>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-block">
+              <div class="form-label-row">
+                <label class="form-label">
+                  <span data-i18n="config.voice">Voice</span>
+                  <span class="hint" data-i18n="config.voiceHint">Bailian TTS</span>
+                </label>
+                <span class="voice-hint" id="selectedVoiceHint">—</span>
+              </div>
+              <div class="voice-list" id="voiceList"></div>
+            </div>
+
+            <div class="form-block">
+              <div class="form-label-row">
+                <label class="form-label" for="rateRange" data-i18n="config.rate">Speaking speed</label>
+                <span class="rate-label" id="rateLabel">1.0x</span>
+              </div>
+              <input type="range" id="rateRange" min="0.8" max="1.2" step="0.05" value="1" />
+              <div class="range-ticks">
+                <span data-i18n="config.rateSlow">Slower 0.8x</span>
+                <span data-i18n="config.rateNormal">Normal 1.0x</span>
+                <span data-i18n="config.rateFast">Faster 1.2x</span>
+              </div>
+            </div>
+
+            <div class="form-block">
+              <label class="form-label" for="extraInput">
+                <span data-i18n="config.extra">Extra instructions</span>
+                <span class="hint" data-i18n="config.extraHint">optional</span>
+              </label>
+              <textarea
+                id="extraInput"
+                rows="2"
+                maxlength="300"
+                placeholder="e.g. more technical angle / focus on what it means for developers / add background data"
+                data-i18n-placeholder="config.extraPlaceholder"
+              ></textarea>
+            </div>
+
+            <button type="button" class="primary-btn" id="generateScriptBtn">Write the script</button>
+            <button type="button" class="secondary-btn hidden" id="resumeScriptBtn" data-i18n="config.resume" style="margin-top: 8px">
+              Back to script preview
+            </button>
+            <p class="form-foot" data-i18n="config.foot">The LLM researches the story first, then writes the storyboard and voiceover in the current interface language. You can edit the script before rendering.</p>
+          </div>
+
+          <div id="scriptView" class="studio-view hidden">
+            <div class="view-head">
+              <button type="button" class="text-btn" id="backToConfigBtn" data-i18n="script.back">← Edit settings</button>
+              <span class="status-chip" id="scriptMetaChip"></span>
+            </div>
+            <p class="view-title" data-i18n="script.title">Review the script</p>
+            <p class="view-sub" data-i18n="script.sub">Edit the on-screen headlines, key points and voiceover lines below. The scene list scrolls; every length limit matches the safe layout. The first scene headline doubles as the cover line.</p>
+
+            <div class="field">
+              <label for="editTitle" data-i18n="script.publishTitle">Post title</label>
+              <input id="editTitle" type="text" maxlength="70" />
+            </div>
+
+            <div class="scenes-editor" id="scenesEditor"></div>
+
+            <div class="field">
+              <label for="editCaption" data-i18n="script.captionLabel">Post caption</label>
+              <textarea id="editCaption" rows="4" maxlength="420"></textarea>
+            </div>
+            <div class="field">
+              <label for="editHashtags">
+                <span data-i18n="script.hashtagsLabel">Hashtags</span>
+                <span class="hint" data-i18n="script.hashtagsHint">separate with spaces</span>
+              </label>
+              <input id="editHashtags" type="text" maxlength="200" />
+            </div>
+
+            <div class="tips-box" id="tipsBox"></div>
+
+            <div class="script-actions">
+              <button type="button" class="primary-btn" id="renderBtn">Confirm &amp; render video</button>
+              <button type="button" class="secondary-btn" id="regenerateBtn">Regenerate script</button>
+            </div>
+            <p class="form-foot" id="renderSummary"></p>
+          </div>
+
+          <div id="renderingView" class="studio-view hidden">
+            <div class="rendering-head" id="renderingHead">
+              <div class="spinner" id="renderSpinner"></div>
+              <div>
+                <h3 id="renderingTitle">Rendering your video</h3>
+                <p id="renderingSub">Keep this page open — the finished video will appear here automatically.</p>
+              </div>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+            <div class="progress-meta">
+              <span id="progressPercent">0%</span>
+              <span id="progressElapsed">00:00</span>
+            </div>
+            <ol class="steps-list" id="stepsList">
+              <li data-step="tts" data-i18n="steps.tts">Synthesize voiceover</li>
+              <li data-step="compose" data-i18n="steps.compose">Build HyperFrames composition</li>
+              <li data-step="render" data-i18n="steps.render">Render 1080×1920 vertical video</li>
+              <li data-step="finalize" data-i18n="steps.finalize">Extract cover &amp; save metadata</li>
+            </ol>
+            <div class="render-error hidden" id="renderError">
+              <h4 data-i18n="rendering.errorTitle">Render failed</h4>
+              <p id="renderErrorText"></p>
+              <div class="script-actions">
+                <button type="button" class="primary-btn" id="retryRenderBtn" data-i18n="rendering.backToEdit">Back to script</button>
+                <button type="button" class="secondary-btn" id="backToScriptErrorBtn" data-i18n="rendering.backToRegen">Regenerate script</button>
+              </div>
+            </div>
+            <div class="log-box" id="logBox"></div>
+          </div>
+
+          <div id="resultView" class="studio-view hidden">
+            <div class="result-title-row">
+              <h3 id="resultHeading" data-i18n="result.title">Your video is ready</h3>
+              <span class="badge-ok" id="resultDoneBadge" data-i18n="result.done">Done</span>
+            </div>
+            <p class="result-meta" id="resultMeta"></p>
+            <div class="result-video">
+              <video id="resultVideo" controls playsinline preload="metadata"></video>
+            </div>
+            <div class="result-actions">
+              <a class="primary-btn" id="downloadVideoBtn" download data-i18n="result.downloadVideo">Download MP4</a>
+              <a class="secondary-btn" id="downloadCoverBtn" download data-i18n="result.downloadCover">Download cover</a>
+            </div>
+
+            <div class="copy-block">
+              <div class="copy-head">
+                <span data-i18n="result.copyLabel">Post caption</span>
+                <button type="button" class="mini-btn" id="copyAllBtn" data-i18n="result.copyAll">Copy title + caption + tags</button>
+              </div>
+              <div class="copy-card">
+                <p class="copy-title" id="resultCopyTitle"></p>
+                <p id="resultCaptionText"></p>
+                <div class="hash-row" id="resultHashtags"></div>
+              </div>
+            </div>
+
+            <div class="tips-box" id="resultTips"></div>
+
+            <details class="project-details">
+              <summary data-i18n="result.projectSummary">HyperFrames project · keep editing</summary>
+              <div class="project-path">
+                <code id="projectPath"></code>
+                <button type="button" class="mini-btn" id="copyProjectCmdBtn" data-i18n="result.copyCommand">Copy command</button>
+              </div>
+              <p id="projectDesc" data-i18n-html="result.projectDesc">The project keeps every scene HTML file, bundled fonts and voiceover audio. Run <code>npm run dev</code> inside it to preview, or open it with the HyperFrames desktop app to keep polishing.</p>
+            </details>
+
+            <details class="project-details" id="researchDetails">
+              <summary data-i18n="result.researchSummary">Research sources</summary>
+              <ul class="research-list" id="researchList"></ul>
+            </details>
+
+            <div class="result-actions secondary-actions">
+              <button type="button" class="secondary-btn" id="newVideoBtn" data-i18n="result.newVideo">Pick another story</button>
+              <button type="button" class="text-btn" id="backToScriptBtn" data-i18n="result.again">Re-render from this script</button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+
+      <section class="panel leaderboard-panel" id="leaderboardSection" aria-label="LLM leaderboard">
+        <div class="board-head">
+          <div>
+            <p class="kicker" data-i18n="board.kicker">MODEL SCORES</p>
+            <h2 data-i18n="board.title">LLM Leaderboard · LiveBench</h2>
+            <p class="panel-sub" id="boardSub">Loading the latest LiveBench scores…</p>
+          </div>
+          <div class="board-actions">
+            <a class="mini-btn" href="https://livebench.ai/" target="_blank" rel="noopener noreferrer">livebench.ai ↗</a>
+            <button class="ghost-btn" id="boardRefreshBtn" type="button" data-i18n="board.refresh">Refresh board</button>
+          </div>
+        </div>
+        <div class="board-body" id="boardBody"></div>
+      </section>
+
+      <section class="recent hidden" id="recentSection">
+        <div class="section-head">
+          <h2 id="recentTitle" data-i18n="recent.title">Recent renders</h2>
+          <p id="recentSub" data-i18n-html="recent.subHtml">Finished videos and projects stay in <code>output/</code> on this machine</p>
+        </div>
+        <div class="recent-grid" id="recentGrid"></div>
+      </section>
+
+      <footer class="footer">
+        <span data-i18n="footer.left">News2Frame · local creator tool</span>
+        <span data-i18n="footer.mid">Sources: TechCrunch / The Verge / Ars Technica / BBC / WIRED / MIT / The Register / 9to5Mac / Tom's / Hacker News / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM</span>
+        <span data-i18n="footer.right">Script &amp; voice: Alibaba Cloud Bailian · Video render: HyperFrames</span>
+      </footer>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <audio id="previewAudio" preload="none"></audio>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

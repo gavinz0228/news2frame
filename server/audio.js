@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runCommand } from './proc.js';
+import { resolveTool } from './settings.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 export const AUDIO_DIR = path.join(ROOT, 'data', 'audio');
@@ -13,8 +14,8 @@ const TAU = Math.PI * 2;
 const BGM_DURATION = 30;
 const MIN_FILE_BYTES = 1024;
 
-const ffmpegBin = () => process.env.FFMPEG_BIN || 'ffmpeg';
-const ffprobeBin = () => process.env.FFPROBE_BIN || 'ffprobe';
+const ffmpegBin = () => resolveTool('ffmpegBin');
+const ffprobeBin = () => resolveTool('ffprobeBin');
 
 // ---------------------------------------------------------------------------
 // Procedural synthesis (no samples, no downloaded or copyrighted audio)

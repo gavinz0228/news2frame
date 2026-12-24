@@ -5,12 +5,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { blJson, parseLooseJson, runBl } from './bl.js';
 import { runCommand } from './proc.js';
-import { DATA_DIR, getStoredSettings, getSettingsForDraft } from './settings.js';
+import { DATA_DIR, getStoredSettings, getSettingsForDraft, resolveTool } from './settings.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREVIEW_DIR = process.env.NEWS2FRAME_PREVIEW_DIR || path.join(DATA_DIR, 'previews');
 const CUSTOM_VOICES_FILE = process.env.NEWS2FRAME_CUSTOM_VOICES_FILE || path.join(DATA_DIR, 'custom-voices.json');
-const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 const VOICES_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_MIN_BYTES = 1000;
 
@@ -457,7 +456,7 @@ async function ensureAudioFile(out, minBytes = DEFAULT_MIN_BYTES) {
 }
 
 async function convertToMp3(input, output) {
-  await runCommand(FFMPEG_BIN, ['-y', '-i', input, '-vn', '-codec:a', 'libmp3lame', '-b:a', '128k', output], {
+  await runCommand(resolveTool('ffmpegBin'), ['-y', '-i', input, '-vn', '-codec:a', 'libmp3lame', '-b:a', '128k', output], {
     timeoutMs: 45000,
   });
   return ensureAudioFile(output);
@@ -838,7 +837,7 @@ async function synthesizeElevenLabs(cfg, { text, voiceId, rate, out, serviceMode
 async function synthesizeEdge(cfg, { text, voiceId, rate, out }) {
   const pct = Math.round((rate - 1) * 100);
   const rateArg = `${pct >= 0 ? '+' : ''}${pct}%`;
-  const bin = clean(process.env.EDGE_TTS_BIN) || 'edge-tts';
+  const bin = resolveTool('edgeTtsBin');
   const tmp = `${out}.${process.pid}.edge`;
   await fs.mkdir(path.dirname(out), { recursive: true });
   const args = ['--voice', voiceId, `--rate=${rateArg}`, '--text', text, '--write-media', tmp];
@@ -848,7 +847,7 @@ async function synthesizeEdge(cfg, { text, voiceId, rate, out }) {
   } catch (err) {
     primaryError = err;
     try {
-      const pyBin = clean(process.env.PYTHON_BIN) || 'python3';
+      const pyBin = resolveTool('pythonBin');
       await runCommand(pyBin, ['-m', 'edge_tts', ...args], { timeoutMs: 60000 });
       primaryError = null;
     } catch (err2) {

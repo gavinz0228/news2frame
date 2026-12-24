@@ -1,5 +1,7 @@
 # News2Frame
 
+![News2Frame demo — pick a story, write the script, render a vertical video](docs/demo.gif)
+
 News2Frame is a local web app that turns same-day global tech reporting into 1080×1920 vertical explainer videos for Xiaohongshu, Douyin, and YouTube Shorts. It aggregates 18 public news and open-source AI sources, scores and filters them, loads live model leaderboards and Hugging Face model cards, writes an objective script with a configurable LLM, narrates it with a configurable TTS provider, and renders the video with [HyperFrames](https://github.com/heygen-com/hyperframes).
 
 The UI is bilingual Chinese / English with **English as the default** and a persisted toggle. Scripts follow a plain, fact-first newsroom style: clickbait, internet slang, emoji, exclamation stacking, and AI-style filler are blocked by prompts, a post-generation tone checker, and deterministic cleanup.
@@ -55,7 +57,7 @@ The UI is bilingual Chinese / English with **English as the default** and a pers
 - **Batch generation**: multi-select cards in batch mode; batch items run sequentially (script → render → wait) with per-item state and linked jobs. Manual batches use the current studio config.
 - **Auto-pick & generate** and **daily schedule** (Settings → Automation): local `HH:MM` time, 1–10 items, min score, categories, keywords, platform/duration/language/voice language/voice/rate/bilingual/BGM/SFX/extra. The scheduler checks every 30 s, runs once per local day, skips if a batch is active, and records state in `data/scheduler-state.json`.
 - **Persistent jobs**: every state/log update writes `data/jobs/<id>.json`. Page refresh resumes an active job (id in local storage); after a restart, unfinished jobs show as interrupted and can be retried from the saved payload. Running jobs can be cancelled (active process killed) and retried. Batches persist to `data/batches.json`.
-- **Settings modal** (top-bar **Settings**): tabs for LLM (provider, model, base URL, API key, web search, Test connection, Ollama discovery), TTS (provider, model, base URL, key, fallback provider/voice, Fish/Piper parameters, cloning), Brand, Audio, Automation, and Storage (usage summary, keep count, Clean old renders). Keys are stored per provider in `data/settings.json`, masked in API responses, and can be cleared explicitly; environment variables remain a fallback.
+- **Settings modal** (top-bar **Settings**): tabs for LLM (provider, model, base URL, API key, web search, OpenRouter site URL/title, Anthropic API version/beta, Test connection, Ollama discovery), TTS (provider, model, base URL, key, fallback provider/voice, Fish/Piper parameters, cloning), Brand, Audio, Automation, **Tools** (`bl`, HyperFrames, ffmpeg, ffprobe, Edge TTS, and Python binary paths), and Storage (usage summary, keep count, Clean old renders). Keys are stored per provider in `data/settings.json`, masked in API responses, and can be cleared explicitly; environment variables remain a fallback. Every setting except `PORT`/`HOST` can be changed from this UI — nothing requires editing `.env`.
 - **Storage cleanup**: `GET /api/storage` reports render count and disk usage; `POST /api/cleanup` deletes old renders beyond the newest N (default 12; active renders never deleted), matching job records, and `data/tmp/`.
 
 ## Pipeline
@@ -267,6 +269,8 @@ Voice listing, previews, per-scene synthesis, fallback, and cloning follow `TTS_
 - **Cleanup**: Settings → Storage shows counts/bytes; Clean old renders keeps the newest N (default 12), never deletes active jobs, removes old output directories, matching job files, and `data/tmp/`.
 
 ## Environment variables
+
+Everything below can also be set from the web UI (Settings modal); saved UI values win over the environment. Only `PORT` and `HOST` are env-only because they bind at startup. Tool paths (`BL_BIN`, `HYPERFRAMES_BIN`, `FFMPEG_BIN`, `FFPROBE_BIN`, `EDGE_TTS_BIN`, `PYTHON_BIN`) map to **Settings → Tools**; the OpenRouter/Anthropic header variables map to provider-conditional fields in **Settings → LLM**.
 
 | Variable | Default | Description |
 | --- | --- | --- |

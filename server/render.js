@@ -26,13 +26,11 @@ import {
 import { fetchArticleMedia, assignSceneMedia } from './media.js';
 import { writeSrt } from './subtitles.js';
 import { ensureAudioAssets, mixBgmWithDucking } from './audio.js';
-import { DATA_DIR, getStoredSettings } from './settings.js';
+import { DATA_DIR, getStoredSettings, resolveTool } from './settings.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 export const OUTPUT_DIR = path.join(ROOT, 'output');
 export const JOBS_DIR = path.join(DATA_DIR, 'jobs');
-const HYPERFRAMES_BIN = process.env.HYPERFRAMES_BIN || 'hyperframes';
-const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 const TTS_CONCURRENCY = 2;
 const BGM_PRESETS = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'];
 
@@ -741,7 +739,7 @@ async function runPipeline(job, payload, control) {
   log(job, tx(language, '开始渲染 1080×1920 竖屏 MP4…', 'Rendering 1080×1920 vertical MP4…'));
   const renderStarted = Date.now();
   await runChecked(
-    HYPERFRAMES_BIN,
+    resolveTool('hyperframesBin'),
     ['render', projectDir, '-o', rawVideoPath, '--format', 'mp4', '--quality', 'looks', '--quiet', '--lint-verbose'],
     control,
     { timeoutMs: 8 * 60 * 1000 },
@@ -819,13 +817,13 @@ async function runPipeline(job, payload, control) {
       image: images[0] ? { srcFile: images[0].srcFile, credit: images[0].credit } : null,
     });
     await runChecked(
-      HYPERFRAMES_BIN,
+      resolveTool('hyperframesBin'),
       ['render', coverDir, '-o', tmpCoverMp4, '--format', 'mp4', '--quality', 'looks', '--quiet'],
       control,
       { timeoutMs: 120000 },
     );
     await runChecked(
-      FFMPEG_BIN,
+      resolveTool('ffmpegBin'),
       ['-y', '-ss', '0.25', '-i', tmpCoverMp4, '-frames:v', '1', '-q:v', '2', coverPath],
       control,
       { timeoutMs: 45000 },
@@ -843,7 +841,7 @@ async function runPipeline(job, payload, control) {
     const coverTime = Math.min(0.8, Math.max(0.1, timeline[0].start + 0.6));
     try {
       await runChecked(
-        FFMPEG_BIN,
+        resolveTool('ffmpegBin'),
         ['-y', '-ss', coverTime.toFixed(2), '-i', videoPath, '-frames:v', '1', '-q:v', '2', coverPath],
         control,
         { timeoutMs: 45000 },

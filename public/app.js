@@ -639,6 +639,18 @@ Object.assign(I18N.en, {
   'settings.tabs.audio': 'Audio',
   'settings.tabs.automation': 'Automation',
   'settings.tabs.storage': 'Storage',
+  'settings.tabs.tools': 'Tools',
+  'settings.toolsHelp': 'External binaries used by the pipeline. Leave a field empty to fall back to the environment variable, then to the default shown in the placeholder.',
+  'settings.tool.blBin': 'Bailian CLI (bl)',
+  'settings.tool.hyperframesBin': 'HyperFrames CLI',
+  'settings.tool.ffmpegBin': 'ffmpeg',
+  'settings.tool.ffprobeBin': 'ffprobe',
+  'settings.tool.edgeTtsBin': 'Edge TTS CLI',
+  'settings.tool.pythonBin': 'Python',
+  'settings.openRouterSiteUrl': 'OpenRouter site URL (HTTP-Referer)',
+  'settings.openRouterTitle': 'OpenRouter app title',
+  'settings.anthropicVersion': 'Anthropic API version',
+  'settings.anthropicBeta': 'Anthropic beta header',
   'settings.llmHelp': 'Script-writing provider and web research. Stored keys stay on this machine in data/settings.json; environment variables are still supported as a fallback.',
   'settings.provider': 'Provider',
   'settings.model': 'Model',
@@ -650,6 +662,7 @@ Object.assign(I18N.en, {
   'settings.keySavedEnv': 'Using environment key {env} — leave blank to keep',
   'settings.keyNone': 'Enter an API key',
   'settings.keyNotNeeded': 'No API key required',
+  'settings.keyOptional': 'Optional — overrides the CLI login / environment key',
   'settings.clearKey': 'Clear the saved key for this provider',
   'settings.searchProvider': 'Web search',
   'settings.testConnection': 'Test connection',
@@ -869,6 +882,18 @@ Object.assign(I18N.zh, {
   'settings.tabs.audio': '音频',
   'settings.tabs.automation': '自动化',
   'settings.tabs.storage': '存储',
+  'settings.tabs.tools': '工具',
+  'settings.toolsHelp': '渲染流水线使用的外部可执行文件。留空则依次回退到环境变量、输入框占位符里的默认值。',
+  'settings.tool.blBin': '百炼 CLI（bl）',
+  'settings.tool.hyperframesBin': 'HyperFrames CLI',
+  'settings.tool.ffmpegBin': 'ffmpeg',
+  'settings.tool.ffprobeBin': 'ffprobe',
+  'settings.tool.edgeTtsBin': 'Edge TTS CLI',
+  'settings.tool.pythonBin': 'Python',
+  'settings.openRouterSiteUrl': 'OpenRouter 站点 URL（HTTP-Referer）',
+  'settings.openRouterTitle': 'OpenRouter 应用名称',
+  'settings.anthropicVersion': 'Anthropic API 版本',
+  'settings.anthropicBeta': 'Anthropic beta 请求头',
   'settings.llmHelp': '脚本撰写模型与联网检索方式。保存的密钥仅存放在本机 data/settings.json，也继续兼容环境变量。',
   'settings.provider': '提供方',
   'settings.model': '模型',
@@ -880,6 +905,7 @@ Object.assign(I18N.zh, {
   'settings.keySavedEnv': '使用环境变量 {env}，留空保持不变',
   'settings.keyNone': '请输入 API Key',
   'settings.keyNotNeeded': '无需 API Key',
+  'settings.keyOptional': '可选——会覆盖 CLI 登录与环境变量中的 Key',
   'settings.clearKey': '清除该提供方已保存的密钥',
   'settings.searchProvider': '联网检索',
   'settings.testConnection': '测试连接',
@@ -3636,7 +3662,12 @@ function makeSettingsDraft(settings) {
       apiKey: '',
       clearKey: false,
       searchProvider: llm.searchProvider || 'auto',
+      openRouterSiteUrl: llm.openRouterSiteUrl || '',
+      openRouterTitle: llm.openRouterTitle || '',
+      anthropicVersion: llm.anthropicVersion || '',
+      anthropicBeta: llm.anthropicBeta || '',
     },
+    tools: { ...(s.tools || {}) },
     tts: {
       provider: tts.provider || tts.effectiveProvider || 'bailian',
       model: tts.model || '',
@@ -3665,10 +3696,10 @@ function keyAvailability(kind, providerId) {
 function keyPlaceholder(kind, providerId) {
   const spec = providerSpec(kind, providerId);
   const avail = keyAvailability(kind, providerId);
-  if (!spec.needsKey) return t('settings.keyNotNeeded');
+  if (!spec.needsKey && !spec.apiKeyEnv) return t('settings.keyNotNeeded');
   if (avail.saved) return t('settings.keySavedSaved');
   if (avail.env) return t('settings.keySavedEnv', { env: avail.envName });
-  return t('settings.keyNone');
+  return spec.needsKey ? t('settings.keyNone') : t('settings.keyOptional');
 }
 
 function settingsModelPlaceholder(kind, providerId) {
@@ -3723,6 +3754,25 @@ function renderSettingsTabHtml() {
     const clearRow = avail.saved
       ? `<label class="check-row" for="llmClearKey"><input type="checkbox" id="llmClearKey"${d.clearKey ? ' checked' : ''} /><span>${esc(t('settings.clearKey'))}</span></label>`
       : '';
+    const providerExtras = d.provider === 'openrouter'
+      ? `<div class="settings-grid">
+          <label class="settings-field">${esc(t('settings.openRouterSiteUrl'))}
+            <input id="llmOpenRouterSiteUrl" type="text" value="${esc(d.openRouterSiteUrl || '')}" placeholder="http://localhost:8787" autocomplete="off" />
+          </label>
+          <label class="settings-field">${esc(t('settings.openRouterTitle'))}
+            <input id="llmOpenRouterTitle" type="text" value="${esc(d.openRouterTitle || '')}" placeholder="News2Frame" autocomplete="off" />
+          </label>
+        </div>`
+      : d.provider === 'anthropic'
+        ? `<div class="settings-grid">
+            <label class="settings-field">${esc(t('settings.anthropicVersion'))}
+              <input id="llmAnthropicVersion" type="text" value="${esc(d.anthropicVersion || '')}" placeholder="2023-06-01" autocomplete="off" />
+            </label>
+            <label class="settings-field">${esc(t('settings.anthropicBeta'))}
+              <input id="llmAnthropicBeta" type="text" value="${esc(d.anthropicBeta || '')}" placeholder="optional" autocomplete="off" />
+            </label>
+          </div>`
+        : '';
     const ollamaSelect = d.provider === 'ollama' && state.ollamaModels.length
       ? `<div class="settings-inline"><select id="ollamaModelSelect"><option value="">${esc(t('settings.ollamaPick'))}</option>${state.ollamaModels
           .map((model) => `<option value="${esc(model.id)}"${model.id === d.model ? ' selected' : ''}>${esc(model.name || model.id)}</option>`)
@@ -3747,6 +3797,7 @@ function renderSettingsTabHtml() {
           <select id="llmSearchProvider">${searchOptions}</select>
         </label>
       </div>
+      ${providerExtras}
       ${clearRow}
       <div class="settings-inline">
         <button type="button" class="secondary-btn small" id="testLlmBtn">${esc(t('settings.testConnection'))}</button>
@@ -3754,7 +3805,7 @@ function renderSettingsTabHtml() {
       </div>
       ${ollamaSelect}
       <div id="testLlmResult" class="settings-test-result${state.settingsTestResult?.type === 'ok' ? ' ok' : state.settingsTestResult?.type === 'fail' ? ' fail' : ''}">${esc(state.settingsTestResult?.text || '')}</div>
-      <p class="settings-help">${spec.apiKeyEnv ? `ENV: ${esc(spec.apiKeyEnv)} · ` : ''}${esc(t('settings.keyStatus', { source: avail.saved ? 'saved' : avail.env ? 'env' : spec.needsKey ? 'none' : 'n/a' }))}</p>
+      <p class="settings-help">${spec.apiKeyEnv ? `ENV: ${esc(spec.apiKeyEnv)} · ` : ''}${esc(t('settings.keyStatus', { source: avail.saved ? 'saved' : avail.env ? 'env' : spec.needsKey ? 'none' : 'optional' }))}</p>
     </div>`;
   }
 
@@ -3958,6 +4009,32 @@ function renderSettingsTabHtml() {
     </div>`;
   }
 
+  if (tab === 'tools') {
+    const tools = draft.tools || {};
+    const metas = Array.isArray(remote.meta?.tools) && remote.meta.tools.length
+      ? remote.meta.tools
+      : [
+          { id: 'blBin', env: 'BL_BIN', default: 'bl' },
+          { id: 'hyperframesBin', env: 'HYPERFRAMES_BIN', default: 'hyperframes' },
+          { id: 'ffmpegBin', env: 'FFMPEG_BIN', default: 'ffmpeg' },
+          { id: 'ffprobeBin', env: 'FFPROBE_BIN', default: 'ffprobe' },
+          { id: 'edgeTtsBin', env: 'EDGE_TTS_BIN', default: 'edge-tts' },
+          { id: 'pythonBin', env: 'PYTHON_BIN', default: 'python3' },
+        ];
+    return `<div class="settings-section">
+      <p class="settings-help">${esc(t('settings.toolsHelp'))}</p>
+      <div class="settings-grid">
+        ${metas
+          .map(
+            (tool) => `<label class="settings-field">${esc(t(`settings.tool.${tool.id}`) || tool.id)}
+              <input id="tool-${esc(tool.id)}" type="text" value="${esc(tools[tool.id] || '')}" placeholder="${esc(tool.default)} · ENV: ${esc(tool.env)}" autocomplete="off" />
+            </label>`,
+          )
+          .join('')}
+      </div>
+    </div>`;
+  }
+
   if (tab === 'storage') {
     const info = state.storageInfo;
     const summary = info
@@ -3995,7 +4072,7 @@ function renderSettingsModal() {
     return;
   }
   modal.classList.remove('hidden');
-  const tabs = ['llm', 'tts', 'brand', 'audio', 'automation', 'storage'];
+  const tabs = ['llm', 'tts', 'brand', 'audio', 'automation', 'tools', 'storage'];
   const tabsEl = $('settingsTabs');
   if (tabsEl) {
     tabsEl.innerHTML = tabs
@@ -4022,6 +4099,10 @@ function collectSettingsTab() {
     draft.llm.apiKey = val('llmApiKey');
     draft.llm.clearKey = checked('llmClearKey');
     draft.llm.searchProvider = val('llmSearchProvider') || 'auto';
+    if ($('llmOpenRouterSiteUrl')) draft.llm.openRouterSiteUrl = val('llmOpenRouterSiteUrl').trim();
+    if ($('llmOpenRouterTitle')) draft.llm.openRouterTitle = val('llmOpenRouterTitle').trim();
+    if ($('llmAnthropicVersion')) draft.llm.anthropicVersion = val('llmAnthropicVersion').trim();
+    if ($('llmAnthropicBeta')) draft.llm.anthropicBeta = val('llmAnthropicBeta').trim();
   } else if (state.settingsTab === 'tts') {
     draft.tts.provider = val('ttsProvider') || draft.tts.provider;
     draft.tts.model = val('ttsModel').trim();
@@ -4064,6 +4145,11 @@ function collectSettingsTab() {
     draft.automation.bgm = val('autoBgm') || draft.automation.bgm || 'tech-pulse';
     draft.automation.sfx = checked('autoSfx');
     draft.automation.extra = val('autoExtra').trim();
+  } else if (state.settingsTab === 'tools') {
+    const metas = Array.isArray(state.remote?.meta?.tools) ? state.remote.meta.tools : [];
+    for (const tool of metas) {
+      if ($(`tool-${tool.id}`)) draft.tools[tool.id] = val(`tool-${tool.id}`).trim();
+    }
   } else if (state.settingsTab === 'storage') {
     const keep = Number(val('outputsKeep'));
     if (Number.isFinite(keep)) draft.outputs.keep = Math.min(200, Math.max(1, Math.round(keep)));
@@ -4334,6 +4420,10 @@ async function saveSettingsModal() {
       model: d.llm.model,
       baseUrl: d.llm.baseUrl,
       searchProvider: d.llm.searchProvider,
+      openRouterSiteUrl: d.llm.openRouterSiteUrl,
+      openRouterTitle: d.llm.openRouterTitle,
+      anthropicVersion: d.llm.anthropicVersion,
+      anthropicBeta: d.llm.anthropicBeta,
     },
     tts: {
       provider: d.tts.provider,
@@ -4349,6 +4439,7 @@ async function saveSettingsModal() {
     audio: d.audio,
     automation: d.automation,
     outputs: d.outputs,
+    tools: d.tools,
   };
   if (d.llm.clearKey) patch.llm.apiKey = null;
   else if (d.llm.apiKey) patch.llm.apiKey = d.llm.apiKey;

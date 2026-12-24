@@ -14,6 +14,24 @@ const FONTS = ['sans', 'serif'];
 const BGM_PRESETS = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'];
 const DURATIONS = [30, 45, 60];
 
+// Tool binaries: settings value wins, then the env var, then the default.
+export const TOOL_ENV = {
+  blBin: 'BL_BIN',
+  hyperframesBin: 'HYPERFRAMES_BIN',
+  ffmpegBin: 'FFMPEG_BIN',
+  ffprobeBin: 'FFPROBE_BIN',
+  edgeTtsBin: 'EDGE_TTS_BIN',
+  pythonBin: 'PYTHON_BIN',
+};
+const TOOL_DEFAULTS = {
+  blBin: 'bl',
+  hyperframesBin: 'hyperframes',
+  ffmpegBin: 'ffmpeg',
+  ffprobeBin: 'ffprobe',
+  edgeTtsBin: 'edge-tts',
+  pythonBin: 'python3',
+};
+
 export const DEFAULT_SETTINGS = {
   llm: {
     provider: '',
@@ -21,6 +39,18 @@ export const DEFAULT_SETTINGS = {
     models: {},
     baseUrls: {},
     keys: {},
+    openRouterSiteUrl: '',
+    openRouterTitle: '',
+    anthropicVersion: '',
+    anthropicBeta: '',
+  },
+  tools: {
+    blBin: '',
+    hyperframesBin: '',
+    ffmpegBin: '',
+    ffprobeBin: '',
+    edgeTtsBin: '',
+    pythonBin: '',
   },
   tts: {
     provider: '',
@@ -114,6 +144,15 @@ function sanitizeSettings(input) {
   out.llm.models = sanitizeMaps(llm.models, LLM_PROVIDERS, 160);
   out.llm.baseUrls = sanitizeMaps(llm.baseUrls, LLM_PROVIDERS, 400);
   out.llm.keys = sanitizeMaps(llm.keys, LLM_PROVIDERS, 400);
+  out.llm.openRouterSiteUrl = str(llm.openRouterSiteUrl, 400);
+  out.llm.openRouterTitle = str(llm.openRouterTitle, 120);
+  out.llm.anthropicVersion = str(llm.anthropicVersion, 60);
+  out.llm.anthropicBeta = str(llm.anthropicBeta, 120);
+
+  const tools = src.tools && typeof src.tools === 'object' ? src.tools : {};
+  for (const key of Object.keys(TOOL_ENV)) {
+    out.tools[key] = str(tools[key], 500);
+  }
 
   const tts = src.tts && typeof src.tts === 'object' ? src.tts : {};
   out.tts.provider = TTS_PROVIDERS.includes(str(tts.provider, 30).toLowerCase()) ? str(tts.provider, 30).toLowerCase() : '';
@@ -217,6 +256,9 @@ function applyLlmDraft(current, draft) {
   if (draft.searchProvider !== undefined && SEARCH_PROVIDERS.includes(str(draft.searchProvider, 30))) {
     next.llm.searchProvider = str(draft.searchProvider, 30);
   }
+  for (const key of ['openRouterSiteUrl', 'openRouterTitle', 'anthropicVersion', 'anthropicBeta']) {
+    if (draft[key] !== undefined) next.llm[key] = str(draft[key], key.includes('Title') || key.includes('Beta') ? 120 : 400);
+  }
   return next;
 }
 
@@ -276,6 +318,9 @@ export function updateSettings(patch = {}) {
   if (patch.outputs) {
     next.outputs = sanitizeSettings({ ...next, outputs: { ...next.outputs, ...(patch.outputs || {}) } }).outputs;
   }
+  if (patch.tools) {
+    next.tools = sanitizeSettings({ ...next, tools: { ...next.tools, ...(patch.tools || {}) } }).tools;
+  }
   cached = sanitizeSettings(next);
   writeSettings(cached);
   return cached;
@@ -305,7 +350,12 @@ export function getSafeSettings() {
       baseUrl: selectedLlm ? settings.llm.baseUrls[selectedLlm] || '' : '',
       keySet: Boolean(selectedLlm && settings.llm.keys[selectedLlm]),
       storedKeys: LLM_PROVIDERS.filter((id) => Boolean(settings.llm.keys[id])),
+      openRouterSiteUrl: settings.llm.openRouterSiteUrl,
+      openRouterTitle: settings.llm.openRouterTitle,
+      anthropicVersion: settings.llm.anthropicVersion,
+      anthropicBeta: settings.llm.anthropicBeta,
     },
+    tools: settings.tools,
     tts: {
       provider: selectedTts,
       model: selectedTts ? settings.tts.models[selectedTts] || '' : '',
@@ -334,7 +384,25 @@ export function getSettingsMetadata() {
     fonts: FONTS,
     bgmPresets: BGM_PRESETS,
     durations: DURATIONS,
+    tools: Object.keys(TOOL_ENV).map((key) => ({
+      id: key,
+      env: TOOL_ENV[key],
+      default: TOOL_DEFAULTS[key],
+    })),
   };
+}
+
+// Resolve a tool binary: saved UI setting wins, then the env var, then the default.
+export function resolveTool(key, env = process.env) {
+  const stored = clean(cached.tools?.[key]);
+  if (stored) return stored;
+  const fromEnv = clean(env[TOOL_ENV[key] || '']);
+  if (fromEnv) return fromEnv;
+  return TOOL_DEFAULTS[key] || key;
+}
+
+function clean(value) {
+  return String(value ?? '').trim();
 }
 
 export function resetSettingsSection(section) {

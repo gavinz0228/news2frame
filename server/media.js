@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runCommand } from './proc.js';
+import { resolveTool } from './settings.js';
 
-const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 const MAX_HTML_BYTES = 280 * 1024;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const HTML_TIMEOUT_MS = 9000;
@@ -185,7 +185,7 @@ export async function prepareSceneImages(candidates, projectDir, { max = 3 } = {
       const buffer = await fetchImageBuffer(candidate.url);
       await fs.writeFile(rawFile, buffer);
       await runCommand(
-        FFMPEG_BIN,
+        resolveTool('ffmpegBin'),
         [
           '-y',
           '-i',

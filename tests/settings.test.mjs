@@ -141,3 +141,49 @@ test('resetSettingsSection restores only the requested section', () => {
   assert.equal(stored.audio.sfx, true);
   assert.equal(stored.brand.logoText, 'Custom');
 });
+
+test('tool binaries resolve settings over env over defaults', () => {
+  const saved = settings.resolveTool('ffmpegBin');
+  assert.equal(saved, 'ffmpeg');
+  settings.updateSettings({ tools: { ffmpegBin: '/opt/custom/ffmpeg', blBin: '' } });
+  assert.equal(settings.resolveTool('ffmpegBin'), '/opt/custom/ffmpeg');
+  assert.equal(settings.resolveTool('blBin'), 'bl');
+  const envOnly = settings.resolveTool('hyperframesBin', { HYPERFRAMES_BIN: '/env/hf' });
+  assert.equal(envOnly, '/env/hf');
+  settings.updateSettings({ tools: { hyperframesBin: '/ui/hf' } });
+  assert.equal(settings.resolveTool('hyperframesBin', { HYPERFRAMES_BIN: '/env/hf' }), '/ui/hf');
+  assert.equal(JSON.stringify(settings.getSafeSettings().tools).includes('/ui/hf'), true);
+  settings.resetSettingsSection('tools');
+  assert.equal(settings.getStoredSettings().tools.ffmpegBin, '');
+});
+
+test('provider extras and Bailian key store through the UI draft', () => {
+  settings.updateSettings({
+    llm: {
+      provider: 'openrouter',
+      openRouterSiteUrl: 'https://mine.test',
+      openRouterTitle: 'My App',
+    },
+  });
+  let stored = settings.getStoredSettings();
+  assert.equal(stored.llm.openRouterSiteUrl, 'https://mine.test');
+  assert.equal(stored.llm.openRouterTitle, 'My App');
+  assert.equal(settings.getSafeSettings().llm.openRouterTitle, 'My App');
+
+  settings.updateSettings({ llm: { provider: 'anthropic', anthropicVersion: '2023-07-01', anthropicBeta: 'prompt-caching-2024' } });
+  stored = settings.getStoredSettings();
+  assert.equal(stored.llm.anthropicVersion, '2023-07-01');
+  assert.equal(stored.llm.anthropicBeta, 'prompt-caching-2024');
+
+  settings.updateSettings({ llm: { provider: 'bailian', apiKey: 'sk-dashscope-ui' } });
+  stored = settings.getStoredSettings();
+  assert.equal(stored.llm.keys.bailian, 'sk-dashscope-ui');
+
+  settings.updateSettings({ llm: { provider: 'openrouter', openRouterSiteUrl: '', openRouterTitle: '' } });
+  stored = settings.getStoredSettings();
+  assert.equal(stored.llm.openRouterSiteUrl, '');
+  assert.equal(stored.llm.openRouterTitle, '');
+
+  const meta = settings.getSettingsMetadata();
+  assert.ok(meta.tools.some((tool) => tool.id === 'ffmpegBin' && tool.env === 'FFMPEG_BIN'));
+});

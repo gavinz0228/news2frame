@@ -10,7 +10,7 @@ export const PROVIDER_CATALOG = {
     kind: 'bailian',
     defaultBaseUrl: '',
     baseUrlEnv: 'BL_BASE_URL',
-    apiKeyEnv: null,
+    apiKeyEnv: 'DASHSCOPE_API_KEY',
     modelEnv: 'BL_TEXT_MODEL',
     defaultModel: '',
     needsKey: false,
@@ -395,11 +395,24 @@ export function extractJsonLoose(text) {
 }
 
 function openRouterHeaders() {
+  const llm = getStoredSettings().llm;
+  const siteUrl = clean(llm.openRouterSiteUrl) || clean(process.env.OPENROUTER_SITE_URL) || 'http://localhost:8787';
+  const title = clean(llm.openRouterTitle) || clean(process.env.OPENROUTER_TITLE) || 'News2Frame';
   return {
-    'HTTP-Referer': clean(process.env.OPENROUTER_SITE_URL) || 'http://localhost:8787',
-    'X-Title': clean(process.env.OPENROUTER_TITLE) || 'News2Frame',
-    'X-OpenRouter-Title': clean(process.env.OPENROUTER_TITLE) || 'News2Frame',
+    'HTTP-Referer': siteUrl,
+    'X-Title': title,
+    'X-OpenRouter-Title': title,
   };
+}
+
+function anthropicVersionHeader() {
+  const llm = getStoredSettings().llm;
+  return clean(llm.anthropicVersion) || clean(process.env.ANTHROPIC_VERSION) || '2023-06-01';
+}
+
+function anthropicBetaHeader() {
+  const llm = getStoredSettings().llm;
+  return clean(llm.anthropicBeta) || clean(process.env.ANTHROPIC_BETA) || '';
 }
 
 export async function listOllamaModels({ baseUrl = '', apiKey = '', draft = null } = {}) {
@@ -519,9 +532,10 @@ async function anthropicChat(cfg, messages, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'x-api-key': cfg.apiKey,
-    'anthropic-version': clean(process.env.ANTHROPIC_VERSION) || '2023-06-01',
+    'anthropic-version': anthropicVersionHeader(),
   };
-  if (process.env.ANTHROPIC_BETA) headers['anthropic-beta'] = clean(process.env.ANTHROPIC_BETA);
+  const beta = anthropicBetaHeader();
+  if (beta) headers['anthropic-beta'] = beta;
 
   const data = await requestJson(url, {
     headers,
@@ -710,7 +724,7 @@ async function anthropicNativeSearch(cfg, query, count) {
   const headers = {
     'Content-Type': 'application/json',
     'x-api-key': cfg.apiKey,
-    'anthropic-version': clean(process.env.ANTHROPIC_VERSION) || '2023-06-01',
+    'anthropic-version': anthropicVersionHeader(),
   };
   const body = {
     model: cfg.model,

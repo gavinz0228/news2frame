@@ -1,13 +1,18 @@
 import { runCommand } from './proc.js';
+import { getStoredSettings, resolveTool } from './settings.js';
 
-const BL_BIN = process.env.BL_BIN || 'bl';
-
-const BL_ENV = {
-  ...process.env,
-  BAILIAN_CALLER_TYPE: 'script',
-  BAILIAN_CALLER_NAME: 'news2frame',
-  NO_COLOR: '1',
-};
+function blEnv() {
+  const env = {
+    ...process.env,
+    BAILIAN_CALLER_TYPE: 'script',
+    BAILIAN_CALLER_NAME: 'news2frame',
+    NO_COLOR: '1',
+  };
+  // A Bailian API key saved in the web UI overrides whatever the CLI would use.
+  const dashscopeKey = String(getStoredSettings().llm.keys?.bailian || env.DASHSCOPE_API_KEY || '').trim();
+  if (dashscopeKey) env.DASHSCOPE_API_KEY = dashscopeKey;
+  return env;
+}
 
 export function parseLooseJson(text) {
   const start = text.indexOf('{');
@@ -34,7 +39,7 @@ export function parseLooseJson(text) {
 }
 
 export function runBl(args, options = {}) {
-  return runCommand(BL_BIN, args, { ...options, env: BL_ENV, timeoutMs: options.timeoutMs ?? 180000 });
+  return runCommand(resolveTool('blBin'), args, { ...options, env: blEnv(), timeoutMs: options.timeoutMs ?? 180000 });
 }
 
 export async function blJson(args, options = {}) {

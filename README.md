@@ -98,7 +98,7 @@ npm start
 
 ### CLI / npm package
 
-News2Frame also includes a `news2frame` CLI entrypoint (`bin/news2frame.js`) for global or `npx` usage once published:
+News2Frame is published on npm with the `news2frame` CLI entrypoint (`bin/news2frame.js`):
 
 ```bash
 # Check required external tools (ffmpeg, ffprobe, zip, hyperframes)
@@ -408,7 +408,43 @@ npm run render  # re-render
 npm test
 ```
 
-Node's built-in runner executes `tests/*.test.mjs` without external network: mock HTTP servers cover LLM/TTS/research, temporary files cover settings/templates, and ffmpeg covers audio tests. Coverage includes settings validation, LLM provider resolution/chat/native research/Ollama, TTS adapters/fallback/cloning/preview, per-scene instruction/rate sanitization, script normalization/tone/variants/risk/translation, news scoring/rules, HyperFrames templates/cover/SFX, leaderboard/model-info parsers, audio synthesis/ducking, subtitles/SRT, and scheduler helpers. `.github/workflows/ci.yml` installs `ffmpeg` and `zip` and runs `npm test` on pushes to `main` and PRs. `.github/workflows/docker.yml` builds the Docker image on PRs and publishes it to GHCR (`ghcr.io/gavinz0228/news2frame`) on pushes to `main` and `v*.*.*` tags. `.github/workflows/npm-publish.yml` verifies the tag version, runs tests, and publishes to npm via OIDC Trusted Publishing on `v*.*.*` tags (no `NPM_TOKEN` required; configure the trusted publisher in npm package settings after the initial publish).
+Node's built-in runner executes `tests/*.test.mjs` without external network: mock HTTP servers cover LLM/TTS/research, temporary files cover settings/templates, and ffmpeg covers audio tests. Coverage includes settings validation, LLM provider resolution/chat/native research/Ollama, TTS adapters/fallback/cloning/preview, per-scene instruction/rate sanitization, script normalization/tone/variants/risk/translation, news scoring/rules, HyperFrames templates/cover/SFX, leaderboard/model-info parsers, audio synthesis/ducking, subtitles/SRT, and scheduler helpers. `.github/workflows/ci.yml` installs `ffmpeg` and `zip` and runs `npm test` on pushes to `main` and PRs. `.github/workflows/docker.yml` builds the Docker image on PRs and publishes it to GHCR (`ghcr.io/gavinz0228/news2frame`) on pushes to `main` and `v*.*.*` tags. `.github/workflows/npm-publish.yml` verifies the tag version, runs tests, and publishes to npm via OIDC Trusted Publishing on `v*.*.*` tags (no `NPM_TOKEN` required).
+
+## Releasing
+
+Both npm (`news2frame`) and GHCR (`ghcr.io/gavinz0228/news2frame`) publish automatically when a `v*.*.*` tag is pushed.
+
+### Routine release
+
+1. Update `"version"` in `package.json` (e.g. `1.1.1`) and commit/push to `main`.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v1.1.1 && git push origin v1.1.1
+   ```
+
+3. GitHub Actions automatically runs:
+   - `.github/workflows/docker.yml` — builds and pushes `ghcr.io/gavinz0228/news2frame` tags (`latest`, `main`, `1.1.1`, `1.1`, `sha-...`).
+   - `.github/workflows/npm-publish.yml` — verifies the tag matches `package.json`, installs `ffmpeg`/`zip`, runs `npm test`, previews the tarball with `npm pack --dry-run`, and publishes to npm via OIDC Trusted Publishing (Node 24, no `NPM_TOKEN`). It also supports manual `workflow_dispatch` with a `dry_run` option.
+4. Verify:
+
+   ```bash
+   npm view news2frame version dist-tags bin
+   ```
+
+### One-time setup (already completed for `1.1.0`)
+
+- **Initial manual npm publish**: npm Trusted Publishing cannot create a brand-new package, so `1.1.0` was published once interactively with passkey/web 2FA:
+  - npm account: `gavin0228` (no `z`, different from GitHub `gavinz0228`).
+  - Commands: `npm login --auth-type=web` then `npm publish --access public` (in an interactive TTY so web 2FA can wait; non-TTY shells exit with `EOTP`).
+  - Newly created packages temporarily show `0.0.0-stage` on the registry until npm finishes processing (a few minutes), then switch to the published version.
+- **Trusted Publisher on npmjs.com**: configured at `https://www.npmjs.com/package/news2frame/access` → **Trusted Publisher → GitHub Actions**:
+  - Organization or user: `gavinz0228`
+  - Repository: `news2frame`
+  - Workflow filename: `npm-publish.yml`
+  - Environment name: *(empty)*
+  - `npm-publish.yml` omits `registry-url` in `actions/setup-node` so no empty `NODE_AUTH_TOKEN` `.npmrc` interferes with OIDC.
+- **GHCR package**: `ghcr.io/gavinz0228/news2frame` is set to **Public** and pulls anonymously.
 
 ## Notes and limitations
 

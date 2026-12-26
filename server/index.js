@@ -2,7 +2,6 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getNews, autoPickNews } from './news.js';
 import { getLeaderboards } from './leaderboards.js';
 import { getTrendingModels, getModelInfo } from './modelinfo.js';
@@ -47,8 +46,9 @@ import {
   startScheduler,
 } from './batch.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PUBLIC_DIR = path.join(ROOT, 'public');
+import { APP_ROOT } from './paths.js';
+
+const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 
@@ -725,6 +725,8 @@ server.listen(PORT, HOST, () => {
   console.log(`  LLM：${llm.configured ? `${llm.label} · ${llm.model} · research ${llm.research}` : `未配置（${llm.error}）`}`);
   console.log(`  TTS：${tts.configured ? `${tts.label} · ${tts.model}` : `未配置（${tts.error}）`}`);
   if (!tts.configured) console.log(`  （TTS 配置可在网页 Settings 中修改）`);
+  console.log(`  数据目录：${DATA_DIR}`);
+  console.log(`  输出目录：${OUTPUT_DIR}`);
   startScheduler();
   console.log('  自动排期已启动（在 Settings → Automation 中开启每日定时生成）\n');
 });

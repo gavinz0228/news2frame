@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { runCommand } from './proc.js';
 import { resolveTool } from './settings.js';
+import { DATA_DIR } from './paths.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const AUDIO_DIR = path.join(ROOT, 'data', 'audio');
+export const AUDIO_DIR = path.join(DATA_DIR, 'audio');
 export const AUDIO_VERSION = 1;
 
 const SAMPLE_RATE = 44100;

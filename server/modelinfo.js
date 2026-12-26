@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { getCacheDir } from './paths.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const MODELS_TTL_MS = 10 * 60 * 1000;
 const MODEL_TTL_MS = 30 * 60 * 1000;
 const UA =
@@ -11,8 +10,7 @@ const HF_MODEL_API = 'https://huggingface.co/api/models';
 const HF_TREND_BASE = 'https://huggingface.co/api/models?';
 
 function cacheDir() {
-  if (process.env.NEWS2FRAME_CACHE_DIR) return path.resolve(process.env.NEWS2FRAME_CACHE_DIR);
-  return path.join(ROOT, 'data', 'cache');
+  return getCacheDir();
 }
 
 /* -------------------------------------------------------------------------- */

@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { DATA_DIR } from './paths.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const CACHE_FILE = path.join(ROOT, 'data', 'leaderboard.json');
+const CACHE_FILE = path.join(DATA_DIR, 'leaderboard.json');
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const HOME_URL = 'https://livebench.ai/';
 const FALLBACK_RELEASES = ['20261216', '20261106', '20261025', '20261014'];

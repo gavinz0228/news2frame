@@ -29,6 +29,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY package.json README.md LICENSE ./
+COPY bin ./bin
 COPY server ./server
 COPY public ./public
 COPY tests ./tests

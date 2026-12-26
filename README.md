@@ -96,9 +96,31 @@ npm start
 
 `npm start` / `npm run dev` load `.env` automatically with `--env-file-if-exists=.env`. `.env` is gitignored. The UI opens in English; use the **Chinese / EN** switch in the top bar (choice remembered). Headlines and summaries remain original English; scripts and captions follow the selected language.
 
+### CLI / npm package
+
+News2Frame also includes a `news2frame` CLI entrypoint (`bin/news2frame.js`) for global or `npx` usage once published:
+
+```bash
+# Check required external tools (ffmpeg, ffprobe, zip, hyperframes)
+npm run check
+
+# Run via CLI (stores settings/cache/outputs in ~/.news2frame by default)
+npx news2frame --port 8787
+npx news2frame --data-dir ./my-data --output-dir ./my-output --env ./.env
+```
+
+`npm start` / `npm run dev` keep using `<repo>/data` and `<repo>/output`. Override paths at any time with `NEWS2FRAME_DATA_DIR`, `NEWS2FRAME_OUTPUT_DIR`, or `NEWS2FRAME_CACHE_DIR`. The CLI loads `.env` from the current directory (or `--env`) and prints missing-dependency hints on startup.
+
 ## Docker
 
 ```bash
+# Pull the prebuilt image from GHCR (published on pushes to main and v*.*.* tags)
+docker run -d --name news2frame -p 8787:8787 \
+  -v "$(pwd)/data:/app/data" \
+  -v "$(pwd)/output:/app/output" \
+  ghcr.io/gavinz0228/news2frame:latest
+
+# Or build locally with Compose
 cp .env.example .env          # optional; compose loads it via env_file
 docker compose up --build
 # Open http://localhost:8787
@@ -386,7 +408,7 @@ npm run render  # re-render
 npm test
 ```
 
-Node's built-in runner executes `tests/*.test.mjs` without external network: mock HTTP servers cover LLM/TTS/research, temporary files cover settings/templates, and ffmpeg covers audio tests. Coverage includes settings validation, LLM provider resolution/chat/native research/Ollama, TTS adapters/fallback/cloning/preview, per-scene instruction/rate sanitization, script normalization/tone/variants/risk/translation, news scoring/rules, HyperFrames templates/cover/SFX, leaderboard/model-info parsers, audio synthesis/ducking, subtitles/SRT, and scheduler helpers. `.github/workflows/ci.yml` installs `ffmpeg` and `zip` and runs `npm test` on pushes to `main` and PRs.
+Node's built-in runner executes `tests/*.test.mjs` without external network: mock HTTP servers cover LLM/TTS/research, temporary files cover settings/templates, and ffmpeg covers audio tests. Coverage includes settings validation, LLM provider resolution/chat/native research/Ollama, TTS adapters/fallback/cloning/preview, per-scene instruction/rate sanitization, script normalization/tone/variants/risk/translation, news scoring/rules, HyperFrames templates/cover/SFX, leaderboard/model-info parsers, audio synthesis/ducking, subtitles/SRT, and scheduler helpers. `.github/workflows/ci.yml` installs `ffmpeg` and `zip` and runs `npm test` on pushes to `main` and PRs. `.github/workflows/docker.yml` builds the Docker image on PRs and publishes it to GHCR (`ghcr.io/gavinz0228/news2frame`) on pushes to `main` and `v*.*.*` tags. `.github/workflows/npm-publish.yml` verifies the tag version, runs tests, and publishes to npm with provenance on `v*.*.*` tags (requires the `NPM_TOKEN` repository secret).
 
 ## Notes and limitations
 

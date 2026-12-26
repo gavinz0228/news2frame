@@ -2,12 +2,10 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { blJson, parseLooseJson, runBl } from './bl.js';
 import { runCommand } from './proc.js';
 import { DATA_DIR, getStoredSettings, getSettingsForDraft, resolveTool } from './settings.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREVIEW_DIR = process.env.NEWS2FRAME_PREVIEW_DIR || path.join(DATA_DIR, 'previews');
 const CUSTOM_VOICES_FILE = process.env.NEWS2FRAME_CUSTOM_VOICES_FILE || path.join(DATA_DIR, 'custom-voices.json');
 const VOICES_TTL_MS = 7 * 24 * 60 * 60 * 1000;

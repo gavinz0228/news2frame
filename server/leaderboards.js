@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { getCacheDir } from './paths.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -23,8 +22,7 @@ const SWE_URL = 'https://www.swebench.com/';
 const OC_URL = 'https://rank.opencompass.org.cn/';
 
 function cacheDir() {
-  if (process.env.NEWS2FRAME_CACHE_DIR) return path.resolve(process.env.NEWS2FRAME_CACHE_DIR);
-  return path.join(ROOT, 'data', 'cache');
+  return getCacheDir();
 }
 
 function cacheFile() {

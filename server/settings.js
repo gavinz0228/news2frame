@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { DATA_DIR } from './paths.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const DATA_DIR = path.join(ROOT, 'data');
-export const SETTINGS_FILE = process.env.NEWS2FRAME_SETTINGS_FILE || path.join(DATA_DIR, 'settings.json');
+export { DATA_DIR };
+export const SETTINGS_FILE = process.env.NEWS2FRAME_SETTINGS_FILE
+  ? path.resolve(process.env.NEWS2FRAME_SETTINGS_FILE)
+  : path.join(DATA_DIR, 'settings.json');
 
 const LLM_PROVIDERS = ['bailian', 'openai', 'openrouter', 'deepseek', 'anthropic', 'gemini', 'xai', 'groq', 'mistral', 'ollama', 'custom'];
 const TTS_PROVIDERS = ['bailian', 'openai', 'elevenlabs', 'edge', 'fishaudio', 'piper', 'cosyvoice', 'local'];
@@ -227,7 +228,7 @@ export function getStoredSettings() {
 }
 
 function writeSettings(settings) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
   const tmp = `${SETTINGS_FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf8');
   fs.renameSync(tmp, SETTINGS_FILE);

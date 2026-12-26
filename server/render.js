@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { runCommand } from './proc.js';
 import { synthesizeSpeechDetailed, probeAudioDuration, listVoices, getTtsInfo } from './voice.js';
 import {
@@ -26,10 +25,10 @@ import {
 import { fetchArticleMedia, assignSceneMedia } from './media.js';
 import { writeSrt } from './subtitles.js';
 import { ensureAudioAssets, mixBgmWithDucking } from './audio.js';
+import { APP_ROOT, OUTPUT_DIR } from './paths.js';
 import { DATA_DIR, getStoredSettings, resolveTool } from './settings.js';
 
-const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const OUTPUT_DIR = path.join(ROOT, 'output');
+export { OUTPUT_DIR };
 export const JOBS_DIR = path.join(DATA_DIR, 'jobs');
 const TTS_CONCURRENCY = 2;
 const BGM_PRESETS = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'];
@@ -971,8 +970,12 @@ async function runPipeline(job, payload, control) {
     })),
     tts: ttsSummary,
     projectPath: projectDir,
-    projectRelative: path.relative(ROOT, projectDir),
-    coverProjectRelative: path.relative(ROOT, coverDir),
+    projectRelative: projectDir.startsWith(`${APP_ROOT}${path.sep}`)
+      ? path.relative(APP_ROOT, projectDir)
+      : path.relative(OUTPUT_DIR, projectDir),
+    coverProjectRelative: coverDir.startsWith(`${APP_ROOT}${path.sep}`)
+      ? path.relative(APP_ROOT, coverDir)
+      : path.relative(OUTPUT_DIR, coverDir),
   };
 
   await fs.writeFile(path.join(jobDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');

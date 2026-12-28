@@ -1,6 +1,6 @@
 {
   "name": "news2frame",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": false,
   "type": "module",
   "description": "Aggregate global tech news and open-source AI updates, write objective bilingual scripts with a configurable LLM, narrate with a configurable TTS provider, and render vertical explainer videos with HyperFrames for Xiaohongshu, Douyin and YouTube Shorts.",

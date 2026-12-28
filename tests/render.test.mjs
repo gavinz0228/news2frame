@@ -303,3 +303,10 @@ test('media helpers extract OG images safely and assign scene media', async () =
   assert.equal(sceneTimeline[1].media.credit, 'Research');
   assert.equal(sceneTimeline[2].media.credit, 'Research');
 });
+
+test('translation for speech can be retained with bilingual captions off', () => {
+  const payload = render.sanitizeRenderPayload(basePayload({ bilingual: false }));
+  assert.equal(payload.bilingual, false);
+  assert.ok(payload.script.scenes[0].narrationAlt);
+  assert.throws(() => render.createJob(basePayload()), /translated voiceover/);
+});

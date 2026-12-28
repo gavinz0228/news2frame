@@ -1,7 +1,7 @@
 import { runCommand } from './proc.js';
 import { getStoredSettings, resolveTool } from './settings.js';
 
-function blEnv() {
+function blEnv(apiKey = getStoredSettings().llm.keys?.bailian) {
   const env = {
     ...process.env,
     BAILIAN_CALLER_TYPE: 'script',
@@ -9,7 +9,7 @@ function blEnv() {
     NO_COLOR: '1',
   };
   // A Bailian API key saved in the web UI overrides whatever the CLI would use.
-  const dashscopeKey = String(getStoredSettings().llm.keys?.bailian || env.DASHSCOPE_API_KEY || '').trim();
+  const dashscopeKey = String(apiKey || env.DASHSCOPE_API_KEY || '').trim();
   if (dashscopeKey) env.DASHSCOPE_API_KEY = dashscopeKey;
   return env;
 }
@@ -39,7 +39,7 @@ export function parseLooseJson(text) {
 }
 
 export function runBl(args, options = {}) {
-  return runCommand(resolveTool('blBin'), args, { ...options, env: blEnv(), timeoutMs: options.timeoutMs ?? 180000 });
+  return runCommand(resolveTool('blBin'), args, { ...options, env: blEnv(options.apiKey), timeoutMs: options.timeoutMs ?? 180000 });
 }
 
 export async function blJson(args, options = {}) {
@@ -78,6 +78,7 @@ export async function chat(messages, options = {}) {
   if (options.baseUrl) args.push('--base-url', String(options.baseUrl));
 
   const { stdout } = await runBl(args, {
+    apiKey: options.apiKey,
     input: JSON.stringify(messages),
     timeoutMs: options.timeoutMs ?? 180000,
   });

@@ -297,3 +297,13 @@ test('research page normalization and JSON extraction are defensive', () => {
   assert.equal(llm.extractJsonLoose('no json here'), null);
   assert.equal(llm.contentToText([{ text: 'A' }, 'B']), 'AB');
 });
+
+test('connection tests send unsaved provider headers', async () => {
+  const draft = { apiKey: 'mock', model: 'mock-model', baseUrl: base + '/anthropic/v1' };
+  const a = await llm.testLlmConnection({ ...draft, provider: 'anthropic', anthropicVersion: '2023-06-01', anthropicBeta: 'draft-beta' });
+  assert.ok(a.ok, a.error);
+  assert.equal(requests.at(-1).headers['anthropic-beta'], 'draft-beta');
+  const b = await llm.testLlmConnection({ ...draft, provider: 'openrouter', baseUrl: base + '/openai/v1', openRouterTitle: 'Draft title' });
+  assert.ok(b.ok, b.error);
+  assert.equal(requests.at(-1).headers['x-title'], 'Draft title');
+});

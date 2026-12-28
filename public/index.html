@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>News2Frame · Turn global tech headlines into vertical explainer videos</title>
-    <meta id="metaDesc" name="description" content="Aggregates 18 global tech and open-source AI sources (Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more) plus the LiveBench LLM leaderboard, writes a script in English or Chinese with an LLM, narrates it with Bailian TTS, and renders a 1080×1920 vertical explainer for Xiaohongshu, Douyin and YouTube Shorts with HyperFrames." />
+    <meta id="metaDesc" name="description" content="Aggregates 18 global tech and open-source AI sources (Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more) plus the LiveBench LLM leaderboard, writes a script in English or Chinese with an LLM, narrates it with a configurable TTS provider, and renders a 1080×1920 vertical explainer for Xiaohongshu, Douyin and YouTube Shorts with HyperFrames." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff3b5c'/%3E%3Cstop offset='1' stop-color='%23ff8a3d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='32' y='45' font-size='38' font-weight='800' text-anchor='middle' fill='%23fff' font-family='PingFang SC,sans-serif'%3E帧%3C/text%3E%3C/svg%3E"
@@ -44,7 +44,7 @@
         <div class="hero-copy">
           <p class="eyebrow" data-i18n="hero.eyebrow">MULTI-LLM SCRIPT · MULTI-TTS VOICE · HYPERFRAMES 1080×1920</p>
           <h1 data-i18n-html="hero.titleHtml">Today’s global tech headlines,<br />built into a vertical explainer you can post.</h1>
-          <p class="hero-sub" data-i18n="hero.sub">Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → pick a Bailian TTS voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.</p>
+          <p class="hero-sub" data-i18n="hero.sub">Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → choose a voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.</p>
           <div class="pipeline-strip">
             <span><b>01</b> <span data-i18n="hero.step1">Pick a tech story</span></span>
             <i>→</i>
@@ -298,7 +298,7 @@
                 <p id="renderingSub">Keep this page open — the finished video will appear here automatically.</p>
               </div>
             </div>
-            <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+            <div class="progress-bar"><div class="progress-fill" id="progressFill" role="progressbar" aria-labelledby="renderingTitle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
             <div class="progress-meta">
               <span id="progressPercent">0%</span>
               <span id="progressElapsed">00:00</span>
@@ -450,7 +450,7 @@
       <footer class="footer">
         <span data-i18n="footer.left">News2Frame · local creator tool</span>
         <span data-i18n="footer.mid">Sources: TechCrunch / The Verge / Ars Technica / BBC / WIRED / MIT / The Register / 9to5Mac / Tom's / Hacker News / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM</span>
-        <span data-i18n="footer.right">Script &amp; voice: Alibaba Cloud Bailian · Video render: HyperFrames</span>
+        <span data-i18n="footer.right">Configurable writing and voice providers · Rendered with HyperFrames</span>
       </footer>
     </main>
 

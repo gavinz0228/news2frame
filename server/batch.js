@@ -46,7 +46,13 @@ function writeSchedulerState() {
   }
 }
 
-async function persistBatches() {
+let pendingWrite = Promise.resolve();
+function persistBatches() {
+  pendingWrite = pendingWrite.then(writeBatches);
+  return pendingWrite;
+}
+
+async function writeBatches() {
   try {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const list = [...batches.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 50);
@@ -70,7 +76,7 @@ function restoreBatches() {
         batch.error = 'Server restarted before the batch finished. Create a new batch to run it again.';
         batch.finishedAt = batch.finishedAt || nowIso();
         for (const item of batch.items || []) {
-          if (item.status === 'pending' || item.status === 'running') {
+          if (['pending', 'running', 'rendering'].includes(item.status)) {
             item.status = 'error';
             item.error = item.error || batch.error;
           }
@@ -181,6 +187,7 @@ async function runBatch(batch, control) {
         const scriptResult = await generateScript({
           news,
           language: config.language,
+          voiceLanguage: config.voiceLanguage,
           platform: config.platform,
           targetDuration: config.duration,
           bilingual: config.bilingual,
@@ -249,13 +256,20 @@ async function runBatch(batch, control) {
       await persistBatches();
     }
     if (control.cancelled) {
+      for (const item of batch.items) {
+        if (['pending', 'running', 'rendering'].includes(item.status)) {
+          item.status = 'cancelled';
+          item.finishedAt = nowIso();
+        }
+      }
       batch.status = 'cancelled';
       batch.error = 'Batch cancelled';
     } else {
-      batch.status = 'done';
       const failed = batch.items.filter((item) => item.status === 'error').length;
       const done = batch.items.filter((item) => item.status === 'done').length;
-      batch.error = failed ? `${failed} of ${batch.items.length} items failed (${done} completed)` : null;
+      const cancelled = batch.items.filter(item => item.status === 'cancelled').length;
+      batch.status = done === batch.items.length ? 'done' : done ? 'partial' : failed ? 'error' : 'cancelled';
+      batch.error = cancelled ? `${done} completed, ${failed} failed, ${cancelled} cancelled` : failed ? `${failed} of ${batch.items.length} items failed (${done} completed)` : null;
     }
     batch.finishedAt = nowIso();
     await persistBatches();

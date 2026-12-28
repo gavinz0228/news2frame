@@ -208,7 +208,7 @@ function resolveProviderConfig(provider, env, settings) {
     if (!baseUrl) throw new Error('LLM_BASE_URL is required when LLM_PROVIDER=custom.');
   }
 
-  let apiKey = '';
+  let apiKey = storedKey;
   if (spec.kind !== 'bailian') {
     apiKey = storedKey || clean(spec.apiKeyEnv ? env[spec.apiKeyEnv] : '');
     if (!apiKey && spec.needsKey) {
@@ -225,6 +225,8 @@ function resolveProviderConfig(provider, env, settings) {
     kind: spec.kind,
     model,
     requestModel,
+    headers: provider === 'openrouter' ? openRouterHeaders(settings.llm)
+      : provider === 'anthropic' ? anthropicHeaders(settings.llm) : {},
     baseUrl: baseUrl.replace(/\/+$/, ''),
     apiKey,
   };
@@ -394,8 +396,7 @@ export function extractJsonLoose(text) {
   return null;
 }
 
-function openRouterHeaders() {
-  const llm = getStoredSettings().llm;
+function openRouterHeaders(llm = getStoredSettings().llm) {
   const siteUrl = clean(llm.openRouterSiteUrl) || clean(process.env.OPENROUTER_SITE_URL) || 'http://localhost:8787';
   const title = clean(llm.openRouterTitle) || clean(process.env.OPENROUTER_TITLE) || 'News2Frame';
   return {
@@ -405,14 +406,12 @@ function openRouterHeaders() {
   };
 }
 
-function anthropicVersionHeader() {
-  const llm = getStoredSettings().llm;
-  return clean(llm.anthropicVersion) || clean(process.env.ANTHROPIC_VERSION) || '2023-06-01';
-}
-
-function anthropicBetaHeader() {
-  const llm = getStoredSettings().llm;
-  return clean(llm.anthropicBeta) || clean(process.env.ANTHROPIC_BETA) || '';
+function anthropicHeaders(llm = getStoredSettings().llm) {
+  const beta = clean(llm.anthropicBeta) || clean(process.env.ANTHROPIC_BETA);
+  return {
+    'anthropic-version': clean(llm.anthropicVersion) || clean(process.env.ANTHROPIC_VERSION) || '2023-06-01',
+    ...(beta ? { 'anthropic-beta': beta } : {}),
+  };
 }
 
 export async function listOllamaModels({ baseUrl = '', apiKey = '', draft = null } = {}) {
@@ -476,7 +475,7 @@ async function openAiCompatibleChat(cfg, messages, options = {}) {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${cfg.apiKey}`,
   };
-  if (cfg.provider === 'openrouter') Object.assign(headers, openRouterHeaders());
+  if (cfg.provider === 'openrouter') Object.assign(headers, cfg.headers ?? openRouterHeaders());
   const body = {
     model,
     messages: normalizeMessages(messages),
@@ -532,10 +531,8 @@ async function anthropicChat(cfg, messages, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'x-api-key': cfg.apiKey,
-    'anthropic-version': anthropicVersionHeader(),
+    ...(cfg.headers ?? anthropicHeaders()),
   };
-  const beta = anthropicBetaHeader();
-  if (beta) headers['anthropic-beta'] = beta;
 
   const data = await requestJson(url, {
     headers,
@@ -561,6 +558,7 @@ export async function chatWithConfig(cfg, messages, options = {}) {
   if (cfg.kind === 'bailian') {
     return bailianChat(messages, {
       ...options,
+      apiKey: cfg.apiKey,
       model: cfg.requestModel || undefined,
       baseUrl: cfg.baseUrl || undefined,
     });
@@ -724,7 +722,7 @@ async function anthropicNativeSearch(cfg, query, count) {
   const headers = {
     'Content-Type': 'application/json',
     'x-api-key': cfg.apiKey,
-    'anthropic-version': anthropicVersionHeader(),
+    ...(cfg.headers ?? anthropicHeaders()),
   };
   const body = {
     model: cfg.model,

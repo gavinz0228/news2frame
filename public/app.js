@@ -63,7 +63,7 @@ const I18N = {
   zh: {
     'page.title': '帧报 News2Frame · 全球科技热点一键变成竖屏讲解视频',
     'page.desc':
-      '聚合 18 个海外科技媒体与开源 AI 信息源（含 Hugging Face、The Decoder、MarkTechPost、Ollama、llama.cpp、vLLM 等）和 LiveBench LLM 评分榜，用大模型撰写中文或英文分镜口播稿，选择百炼 TTS 音色，通过 HyperFrames 渲染适合小红书、抖音和 YouTube Shorts 的 1080×1920 竖屏讲解短视频。',
+      '聚合 18 个海外科技媒体与开源 AI 信息源（含 Hugging Face、The Decoder、MarkTechPost、Ollama、llama.cpp、vLLM 等）和 LiveBench LLM 评分榜，用大模型撰写中文或英文分镜口播稿，选择配音音色，通过 HyperFrames 渲染适合小红书、抖音和 YouTube Shorts 的 1080×1920 竖屏讲解短视频。',
     'brand.name': '帧报 <span>News2Frame</span>',
     'brand.tag': '全球科技热点 → 竖屏讲解短视频',
     'header.refresh': '刷新新闻',
@@ -74,7 +74,7 @@ const I18N = {
     'header.connecting': '正在连接新闻源',
     'hero.titleHtml': '全球科技头条，变成<br />一条能直接发的竖屏讲解视频。',
     'hero.sub':
-      '聚合 TechCrunch、The Verge、Ars Technica、WIRED、MIT、Hugging Face、Ollama 等海外科技媒体与开源社区当天消息 → 大模型检索并撰写分镜口播稿 → 选一个百炼音色配音 → HyperFrames 渲染 MP4，适配小红书、抖音与 YouTube Shorts 的竖屏安全区。',
+      '聚合 TechCrunch、The Verge、Ars Technica、WIRED、MIT、Hugging Face、Ollama 等海外科技媒体与开源社区当天消息 → 大模型检索并撰写分镜口播稿 → 选择音色配音 → HyperFrames 渲染 MP4，适配小红书、抖音与 YouTube Shorts 的竖屏安全区。',
     'hero.step1': '选一条科技新闻',
     'hero.step2': '选平台和音色',
     'hero.step3': '脚本确认后成片',
@@ -141,7 +141,7 @@ const I18N = {
     'duration.60': '60 秒',
     'duration.60sub': '约 9 个场景',
     'config.voice': '配音音色',
-    'config.voiceHint': '阿里百炼 TTS',
+    'config.voiceHint': '语音合成',
     'config.rate': '语速',
     'config.rateSlow': '慢一点 0.8x',
     'config.rateNormal': '正常 1.0x',
@@ -157,7 +157,7 @@ const I18N = {
     'config.preview': '试听',
     'config.previewLoading': '合成中…',
     'config.previewStop': '停止',
-    'voice.loading': '正在获取百炼音色列表…',
+    'voice.loading': '正在获取音色列表…',
     'voice.empty': '没有可用音色',
     'script.back': '← 修改设置',
     'script.title': '确认脚本',
@@ -224,7 +224,7 @@ const I18N = {
     'footer.left': 'News2Frame · 本地创作工具',
     'footer.mid':
       '新闻源：TechCrunch / The Verge / Ars Technica / BBC / WIRED / MIT / The Register / 9to5Mac / Tom\'s / Hacker News / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM',
-    'footer.right': '写稿与配音：阿里云百炼 · 视频渲染：HyperFrames',
+    'footer.right': '可自选写稿和配音服务 · HyperFrames 渲染',
     'board.kicker': '模型评分',
     'board.title': 'LLM 模型评分榜 · LiveBench',
     'board.refresh': '刷新榜单',
@@ -272,6 +272,8 @@ const I18N = {
     'toast.renderDone': '视频生成完成',
     'toast.renderFailed': '视频生成失败，请查看错误信息',
     'toast.pollFailed': '任务进度查询失败',
+    'toast.jobMissing': '找不到任务，可能已被清理。',
+    'toast.reconnecting': '暂时无法获取进度，正在自动重连…',
     'toast.scriptDataMissing': '当前作品缺少脚本数据',
     'toast.newVideo': '从左侧挑下一条科技新闻吧',
     'toast.backToConfigHint': '请先从左侧选择一条新闻，再调整平台、音色等设置',
@@ -279,7 +281,7 @@ const I18N = {
   en: {
     'page.title': 'News2Frame · Turn global tech headlines into vertical explainer videos',
     'page.desc':
-      'Aggregates 18 global tech and open-source AI sources (Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more) plus the LiveBench LLM leaderboard, writes a script in English or Chinese with an LLM, narrates it with Bailian TTS, and renders a 1080×1920 vertical explainer for Xiaohongshu, Douyin and YouTube Shorts with HyperFrames.',
+      'Aggregates 18 global tech and open-source AI sources (Hugging Face, The Decoder, MarkTechPost, Ollama, llama.cpp, vLLM and more) plus the LiveBench LLM leaderboard, writes a script in English or Chinese with an LLM, narrates it with a configurable TTS provider, and renders a 1080×1920 vertical explainer for Xiaohongshu, Douyin and YouTube Shorts with HyperFrames.',
     'brand.name': 'News2Frame',
     'brand.tag': 'Global tech news → vertical explainer videos',
     'header.refresh': 'Refresh',
@@ -290,7 +292,7 @@ const I18N = {
     'header.connecting': 'Connecting to news sources',
     'hero.titleHtml': 'Today’s global tech headlines,<br />built into a vertical explainer you can post.',
     'hero.sub':
-      'Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → pick a Bailian TTS voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.',
+      'Aggregates same-day reporting from TechCrunch, The Verge, Ars Technica, WIRED, MIT Technology Review, Hugging Face, Ollama and more → an LLM researches and drafts the script → choose a voice → HyperFrames renders an MP4 that fits the Xiaohongshu, Douyin and YouTube Shorts 9:16 safe zones.',
     'hero.step1': 'Pick a tech story',
     'hero.step2': 'Choose platform & voice',
     'hero.step3': 'Confirm script, get video',
@@ -357,7 +359,7 @@ const I18N = {
     'duration.60': '60 sec',
     'duration.60sub': '~9 scenes',
     'config.voice': 'Voice',
-    'config.voiceHint': 'Bailian TTS',
+    'config.voiceHint': 'Text to speech',
     'config.rate': 'Speaking speed',
     'config.rateSlow': 'Slower 0.8x',
     'config.rateNormal': 'Normal 1.0x',
@@ -373,7 +375,7 @@ const I18N = {
     'config.preview': 'Preview',
     'config.previewLoading': 'Generating…',
     'config.previewStop': 'Stop',
-    'voice.loading': 'Loading Bailian voices…',
+    'voice.loading': 'Loading voices…',
     'voice.empty': 'No voices available',
     'script.back': '← Edit settings',
     'script.title': 'Review the script',
@@ -440,7 +442,7 @@ const I18N = {
     'footer.left': 'News2Frame · local creator tool',
     'footer.mid':
       'Sources: TechCrunch / The Verge / Ars Technica / BBC / WIRED / MIT / The Register / 9to5Mac / Tom\'s / Hacker News / Hugging Face / The Decoder / MarkTechPost / Simon Willison / Ollama / llama.cpp / vLLM',
-    'footer.right': 'Script & voice: Alibaba Cloud Bailian · Video render: HyperFrames',
+    'footer.right': 'Configurable writing and voice providers · Rendered with HyperFrames',
     'board.kicker': 'MODEL SCORES',
     'board.title': 'LLM Leaderboard · LiveBench',
     'board.refresh': 'Refresh board',
@@ -488,6 +490,8 @@ const I18N = {
     'toast.renderDone': 'Video is ready',
     'toast.renderFailed': 'Render failed — check the error details',
     'toast.pollFailed': 'Failed to check job progress',
+    'toast.jobMissing': 'Job not found. It may have been removed.',
+    'toast.reconnecting': 'Connection lost. Retrying automatically…',
     'toast.scriptDataMissing': 'This work is missing its script data',
     'toast.newVideo': 'Pick your next tech story on the left',
     'toast.backToConfigHint': 'Pick a news item on the left before changing platform or voice settings',
@@ -534,7 +538,9 @@ Object.assign(I18N.en, {
   'scene.itemsLabel': 'Layout items',
   'scene.itemsHint': 'compare: 2 lines · timeline: 3–4 lines',
   'scene.itemsPlaceholder': 'One item per line (used by compare / timeline layouts)',
-  'scene.altLabel': 'Translated caption (bilingual subtitles)',
+  'scene.altLabel': 'Translated caption',
+  'scene.voiceText': 'Translated voiceover',
+  'scene.missingText': 'Enter voiceover text for scene {n} first.',
   'scene.refsLabel': 'Linked sources',
   'scene.noRefs': 'No linked source',
   'script.factCheckLabel': 'Before rendering, I have verified the facts, numbers, quotes and linked sources in this script.',
@@ -621,6 +627,7 @@ Object.assign(I18N.en, {
   'queue.running': 'Running',
   'queue.rendering': 'Rendering',
   'queue.done': 'Done',
+  'queue.partial': 'Partially completed',
   'queue.error': 'Error',
   'queue.cancelledStatus': 'Cancelled',
   'queue.interrupted': 'Interrupted',
@@ -777,6 +784,8 @@ Object.assign(I18N.zh, {
   'scene.itemsLabel': '版式条目',
   'scene.itemsHint': '对比写 2 行 · 时间线写 3–4 行',
   'scene.itemsPlaceholder': '每行一条（仅对比 / 时间线版式使用）',
+  'scene.voiceText': '配音译文',
+  'scene.missingText': '请先填写第 {n} 个场景的配音文案。',
   'scene.altLabel': '翻译字幕（双语字幕）',
   'scene.refsLabel': '关联来源',
   'scene.noRefs': '未关联来源',
@@ -864,6 +873,7 @@ Object.assign(I18N.zh, {
   'queue.running': '运行中',
   'queue.rendering': '渲染中',
   'queue.done': '完成',
+  'queue.partial': '部分完成',
   'queue.error': '失败',
   'queue.cancelledStatus': '已取消',
   'queue.interrupted': '已中断',
@@ -1214,8 +1224,11 @@ async function copyText(text, okMessage) {
     area.style.opacity = '0';
     document.body.appendChild(area);
     area.select();
-    document.execCommand('copy');
-    area.remove();
+    try {
+      if (!document.execCommand('copy')) throw new Error('Copy denied');
+    } finally {
+      area.remove();
+    }
     showToast(okMessage || t('toast.copied'));
   } catch {
     showToast(t('toast.copyFailed'), 'error');
@@ -1292,9 +1305,10 @@ function setLanguage(lang) {
     showToast(t('toast.langBusy'));
     return;
   }
+  if (state.scriptLoading || state.renderingStarting) return showToast(t('toast.langBusy'));
   const oldLang = state.language;
   state.language = lang;
-  if (state.voiceLanguage === oldLang || !state.voiceLanguage) state.voiceLanguage = lang;
+  if ((!state.script && state.voiceLanguage === oldLang) || !state.voiceLanguage) state.voiceLanguage = lang;
   saveSettings();
   stopPreview();
   applyStaticI18n();
@@ -1331,6 +1345,7 @@ function restoreSettings() {
       }
     }
     if (!saved) return;
+    state.localAudio = typeof saved.sfx === 'boolean' || Boolean(saved.bgm);
     if (saved.language === 'en' || saved.language === 'zh') state.language = saved.language;
     if (PLATFORM_NAMES[saved.platform]) state.platform = saved.platform;
     if ([30, 45, 60].includes(Number(saved.duration))) state.duration = Number(saved.duration);
@@ -1383,7 +1398,7 @@ function saveSettings() {
 /* ---------- News ---------- */
 
 function selectedNews() {
-  return state.news.find((item) => item.id === state.selectedNewsId) || null;
+  return state.historySource || state.news.find((item) => item.id === state.selectedNewsId) || null;
 }
 
 function currentNews() {
@@ -1618,7 +1633,7 @@ function renderNewsList() {
   }
 
   const visible = filtered.slice(0, state.newsVisible);
-  const isRendering = state.view === 'rendering';
+  const isRendering = state.view === 'rendering' && !state.jobError;
   updateNewsToolbar();
 
   list.innerHTML = visible
@@ -1678,6 +1693,7 @@ function renderNewsList() {
 }
 
 async function loadNews({ force = false } = {}) {
+  const request = state.newsRequest = Symbol();
   state.newsLoading = true;
   state.newsError = null;
   if (!state.news.length) renderNewsList();
@@ -1686,7 +1702,13 @@ async function loadNews({ force = false } = {}) {
     const res = await fetch(`/api/news${force ? '?refresh=1' : ''}`, { cache: 'no-store' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to load news');
+    if (request !== state.newsRequest) return;
+    const selected = selectedNews();
     state.news = data.items || [];
+    // Keep the source of an in-progress draft even after it rolls off the feed.
+    if (selected && !state.historySource && (state.script || state.scriptLoading || state.renderingStarting)) {
+      state.news = [selected, ...state.news.filter(item => item.id !== selected.id)];
+    }
     state.sources = data.sources || [];
     state.failed = data.failed || [];
     state.dateLabel = data.dateLabel || '';
@@ -1714,13 +1736,15 @@ async function loadNews({ force = false } = {}) {
       }
     }
   } catch (err) {
+    if (request !== state.newsRequest) return;
     state.newsError = err.message || 'Failed to load news';
     if (force) showToast(t('toast.newsRefreshFailed', { msg: state.newsError }), 'error', 4800);
   } finally {
+    if (request !== state.newsRequest) return;
     state.newsLoading = false;
     renderNewsList();
     updateRefreshButton();
-    renderStudio();
+    if (state.view === 'config') renderStudio();
   }
 }
 
@@ -1731,19 +1755,18 @@ function updateRefreshButton() {
 }
 
 function selectNews(id) {
-  if (state.view === 'rendering') {
+  if (state.renderingStarting || (state.view === 'rendering' && !state.jobError)) {
     showToast(t('toast.videoRendering'));
     return;
   }
-  if (id === state.selectedNewsId) return;
+  if (id === state.selectedNewsId && !state.jobError) return;
   const item = state.news.find((n) => n.id === id);
   if (!item) return;
   stopPreview();
   stopResultVideo();
+  state.historySource = null;
   state.selectedNewsId = id;
-  state.script = null;
-  state.scriptResult = null;
-  state.scriptLanguage = null;
+  clearScriptState();
   state.result = null;
   state.job = null;
   state.jobId = null;
@@ -1975,6 +1998,8 @@ async function previewSceneVoice(index, rerecord = false) {
     showToast(t('toast.selectVoice'), 'error');
     return;
   }
+  const text = voiceLanguage() === contentLanguage() ? scene.narration : scene.narrationAlt;
+  if (!text?.trim()) return showToast(t('scene.missingText', { n: index + 1 }), 'error');
   const statusEl = $(`scene-voice-status-${index}`);
   const setStatus = (text, error = false) => {
     if (!statusEl) return;
@@ -1988,7 +2013,7 @@ async function previewSceneVoice(index, rerecord = false) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text: scene.narration,
+        text,
         voice: voiceId,
         rate: Number(scene.rate) || state.rate,
         instruction: scene.instruction || '',
@@ -2273,10 +2298,12 @@ function renderScriptEditor() {
           <button type="button" class="mini-btn" data-scene-rerecord="${index}">${esc(t('scene.rerecordTts'))}</button>
           <span class="scene-voice-status" id="${voiceStatusId}"></span>
         </div>`;
-      const altField = scene.narrationAlt
+      const altLimit = LIMITS_UI[contentLang === 'zh' ? 'en' : 'zh'].narration;
+      const translatedVoice = voiceLanguage() !== contentLang;
+      const altField = translatedVoice || state.bilingual
         ? `<div class="field">
-          <label>${esc(t('scene.altLabel'))} <span class="hint">${esc(t('scene.narrationHint', { n: limits.narration }))}</span></label>
-          <textarea rows="2" data-field="narrationAlt" maxlength="${limits.narration}">${esc(scene.narrationAlt)}</textarea>
+          <label>${esc(t(translatedVoice ? 'scene.voiceText' : 'scene.altLabel'))} <span class="hint">${esc(t('scene.narrationHint', { n: altLimit }))}</span></label>
+          <textarea rows="2" data-field="narrationAlt" maxlength="${altLimit}">${esc(scene.narrationAlt || '')}</textarea>
         </div>`
         : '';
       return `<div class="scene-edit-card" data-index="${index}">
@@ -2324,11 +2351,12 @@ function renderScriptEditor() {
 }
 
 function setScriptBusy(busy) {
+  busy = busy || state.renderingStarting;
   const renderBtn = $('renderBtn');
   const regenBtn = $('regenerateBtn');
   if (renderBtn) {
     renderBtn.disabled = busy || !state.factChecked;
-    renderBtn.textContent = busy ? t('script.regenerating') : t('script.confirmRender');
+    renderBtn.textContent = state.renderingStarting ? t('rendering.steps.prepare') : busy ? t('script.regenerating') : t('script.confirmRender');
   }
   if (regenBtn) {
     regenBtn.disabled = busy;
@@ -2382,26 +2410,35 @@ function collectScriptEdits() {
 }
 
 function clearScriptState() {
+  if (state.scriptRequest && $('scriptView')) $('scriptView').inert = false;
+  state.scriptRequest?.abort();
+  state.scriptRequest = null;
+  state.scriptLoading = false;
+  state.factChecked = false;
+  stopSceneAudio();
   state.script = null;
   state.scriptResult = null;
   state.scriptLanguage = null;
 }
 
 async function generateScript(isRegenerate = false) {
-  if (state.scriptLoading) return;
+  if (state.scriptLoading || state.renderingStarting) return;
   const news = currentNews();
   if (!news) {
     showToast(t('toast.selectNews'), 'error');
     return;
   }
+  const request = state.scriptRequest = new AbortController();
   state.scriptLoading = true;
   if (isRegenerate) {
+    $('scriptView').inert = true;
     setScriptBusy(true);
   } else {
     renderConfig();
   }
   try {
     const res = await fetch('/api/script', {
+      signal: request.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2410,11 +2447,13 @@ async function generateScript(isRegenerate = false) {
         targetDuration: state.duration,
         extra: $('extraInput').value.trim(),
         language: state.language,
+        voiceLanguage: voiceLanguage(),
         bilingual: Boolean(state.bilingual),
       }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || t('toast.scriptFailed'));
+    if (request.signal.aborted) return;
     state.scriptResult = data;
     state.script = deepCopy(data.script);
     state.scriptLanguage = data.meta?.language || state.language;
@@ -2429,12 +2468,13 @@ async function generateScript(isRegenerate = false) {
     requestAnimationFrame(() => focusStudio());
     if (data.meta?.researchError) {
       showToast(t('toast.scriptResearchFailed'), 'info', 4200);
-    } else if (data.meta?.bilingual && !data.meta?.bilingualApplied) {
+    } else if (data.meta?.translationError || (data.meta?.bilingual && !data.meta?.bilingualApplied)) {
       showToast(t('toast.translationFailed', { msg: data.meta.translationError || '' }), 'info', 5200);
     } else {
       showToast(isRegenerate ? t('toast.scriptRegenerated') : t('toast.scriptGenerated'));
     }
   } catch (err) {
+    if (request.signal.aborted) return;
     state.scriptLoading = false;
     if (isRegenerate) {
       setScriptBusy(false);
@@ -2442,6 +2482,11 @@ async function generateScript(isRegenerate = false) {
       renderConfig();
     }
     showToast(`${t('toast.scriptFailed')}: ${err.message || ''}`, 'error', 5200);
+  } finally {
+    if (request === state.scriptRequest) {
+      state.scriptRequest = null;
+      if (isRegenerate) $('scriptView').inert = false;
+    }
   }
 }
 
@@ -2453,6 +2498,7 @@ function stopPolling() {
   state.pollTimer = null;
   state.elapsedTimer = null;
   state.polling = false;
+  state.reconnecting = false;
 }
 
 function updateElapsed() {
@@ -2501,6 +2547,7 @@ async function startRender() {
   collectScriptEdits();
 
   state.renderingStarting = true;
+  $('scriptView').inert = true;
   setScriptBusy(true);
   try {
     const res = await fetch('/api/render', {
@@ -2515,7 +2562,7 @@ async function startRender() {
         research: state.scriptResult?.research || [],
         language: state.scriptLanguage || state.language,
         voiceLanguage: voiceLanguage(),
-        bilingual: Boolean(state.bilingual || (state.script.scenes || []).some((scene) => scene.narrationAlt)),
+        bilingual: Boolean(state.bilingual),
         brand: state.brand,
         audio: { bgm: state.bgm, sfx: state.sfx },
         factChecked: true,
@@ -2540,6 +2587,7 @@ async function startRender() {
     showToast(`${t('toast.renderCreateFailed')}: ${err.message || ''}`, 'error', 5200);
   } finally {
     state.renderingStarting = false;
+    $('scriptView').inert = false;
     if (state.view === 'script') setScriptBusy(false);
     if (state.view === 'config') renderConfig();
   }
@@ -2558,29 +2606,27 @@ async function pollJob() {
   state.polling = true;
   const jobId = state.jobId;
   try {
-    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
-    const data = await res.json();
-    if (!res.ok) {
-      if (res.status === 404 && jobId === state.jobId) {
-        stopPolling();
-        clearActiveJob();
-      }
-      throw new Error(data.error || 'Job not found');
-    }
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
     if (jobId !== state.jobId) return;
+    if (res.status === 404) {
+      stopPolling();
+      clearActiveJob();
+      state.jobId = null;
+      state.jobError = t('toast.jobMissing');
+      renderRendering();
+      return;
+    }
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (jobId !== state.jobId) return;
+    state.reconnecting = false;
     state.job = data;
     const status = data.status || data.jobStatus;
     if (status === 'done' && data.result) {
       stopPolling();
       clearActiveJob();
-      state.result = normalizeResult(data.result);
-      state.resultVariantPlatform = state.result.platform || 'xiaohongshu';
-      state.job = null;
       state.jobId = null;
-      state.jobError = null;
-      state.view = 'result';
-      renderStudio();
-      requestAnimationFrame(() => focusStudio());
+      applyResult(data.result, { fromHistory: !state.selectedNewsId });
       loadHistory();
       loadQueue();
       showToast(t('toast.renderDone'));
@@ -2598,20 +2644,17 @@ async function pollJob() {
             : t('toast.renderFailed'));
       state.job = data;
       if (state.view === 'rendering') renderRendering();
-      showToast(t('toast.renderFailed'), 'error', 4800);
+      showToast(state.jobError, status === 'cancelled' ? 'info' : 'error', 4800);
       loadQueue();
       return;
     }
     if (state.view === 'rendering') renderRendering();
   } catch (err) {
     if (jobId !== state.jobId) return;
-    stopPolling();
-    state.jobError = err.message || t('toast.pollFailed');
-    clearActiveJob();
+    state.reconnecting = true;
     if (state.view === 'rendering') renderRendering();
-    showToast(t('toast.pollFailed'), 'error', 4800);
   } finally {
-    state.polling = false;
+    if (jobId === state.jobId) state.polling = false;
   }
 }
 
@@ -2620,7 +2663,7 @@ function renderRendering() {
   const rawStep = state.jobError ? 'error' : job?.step || 'prepare';
   const step = ['cancelled', 'interrupted'].includes(rawStep) && !state.jobError ? 'error' : rawStep;
   const progress = state.jobError ? Math.max(job?.progress || 0, 2) : job?.progress ?? 4;
-  const detail = state.jobError || job?.detail || t('rendering.subDefault');
+  const detail = state.reconnecting ? t('toast.reconnecting') : state.jobError || job?.detail || t('rendering.subDefault');
 
   const head = $('renderingHead');
   const spinner = $('renderSpinner');
@@ -2658,6 +2701,7 @@ function renderRendering() {
   const retryBtn = $('retryFailedJobBtn');
   if (retryBtn) retryBtn.classList.toggle('hidden', !(state.jobError && state.jobId));
 
+  $('progressFill').setAttribute('aria-valuenow', String(Math.round(progress)));
   $('progressFill').style.width = `${Math.max(0, Math.min(100, progress))}%`;
   $('progressPercent').textContent = `${Math.round(progress)}%`;
   updateElapsed();
@@ -2876,7 +2920,7 @@ function renderResult(result) {
 }
 
 function applyResult(meta, { fromHistory = false } = {}) {
-  if (state.view === 'rendering' && state.jobId) {
+  if (state.renderingStarting || (state.view === 'rendering' && !state.jobError && state.jobId)) {
     showToast(t('toast.openHistoryBusy'));
     return;
   }
@@ -2888,6 +2932,8 @@ function applyResult(meta, { fromHistory = false } = {}) {
   stopPreview();
   stopResultVideo();
   stopPolling();
+  clearScriptState();
+  state.historySource = fromHistory ? result.news : null;
   if (fromHistory) {
     state.selectedNewsId = null;
     renderNewsList();
@@ -2901,7 +2947,7 @@ function applyResult(meta, { fromHistory = false } = {}) {
   state.script = deepCopy(result.script);
   state.scriptLanguage = lang;
   state.voiceLanguage = result.voiceLanguage || lang;
-  state.bilingual = Boolean(result.bilingual || (result.script.scenes || []).some((scene) => scene.narrationAlt));
+  state.bilingual = Boolean(result.bilingual ?? result.script.scenes.some(scene => scene.narrationAlt));
   state.factChecked = Boolean(result.factChecked);
   state.scriptResult = {
     script: deepCopy(result.script),
@@ -3380,6 +3426,7 @@ function queueStatusLabel(status) {
     rendering: 'queue.rendering',
     pending: 'queue.pending',
     done: 'queue.done',
+    partial: 'queue.partial',
     error: 'queue.error',
     cancelled: 'queue.cancelledStatus',
     interrupted: 'queue.interrupted',
@@ -3557,12 +3604,15 @@ async function openJobResult(jobId) {
 }
 
 async function retryJobById(jobId) {
-  if (!jobId) return;
+  if (!jobId || state.renderingStarting) return;
+  if (state.view === 'rendering' && !state.jobError) return showToast(t('toast.videoRendering'));
+  state.renderingStarting = true;
   const result = await fetchJsonSafe(`/api/jobs/${encodeURIComponent(jobId)}/retry`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
   });
+  state.renderingStarting = false;
   if (!result.ok) {
     showToast(result.data.error || t('toast.renderCreateFailed'), 'error', 4800);
     return;
@@ -3570,6 +3620,9 @@ async function retryJobById(jobId) {
   const { jobId: newId, job } = result.data;
   stopPolling();
   stopResultVideo();
+  clearScriptState();
+  state.historySource = null;
+  state.selectedNewsId = null;
   state.jobId = newId;
   state.job = job || { id: newId, status: 'running', step: 'prepare', progress: 2, logs: [] };
   state.jobError = null;
@@ -4161,7 +4214,15 @@ function resetProviderDraft(kind, nextProvider) {
   if (!draft) return;
   const map = kind === 'llm' ? state.remote?.settings?.llm : state.remote?.settings?.tts;
   const target = draft[kind];
+  const cache = target.pending ??= new Map();
+  cache.set(target.provider, {
+    model: target.model, baseUrl: target.baseUrl, apiKey: target.apiKey, clearKey: target.clearKey,
+  });
   target.provider = nextProvider;
+  if (cache.has(nextProvider)) {
+    Object.assign(target, cache.get(nextProvider));
+    return;
+  }
   target.model = map?.modelByProvider?.[nextProvider] || '';
   target.baseUrl = map?.baseUrlByProvider?.[nextProvider] || '';
   target.apiKey = '';
@@ -4236,9 +4297,13 @@ async function testLlmFromSettings() {
     btn.disabled = true;
     btn.textContent = t('settings.testing');
   }
-  state.settingsTestResult = { type: 'info', text: t('settings.testing') };
+  const pending = state.settingsTestResult = { type: 'info', text: t('settings.testing') };
   updateTestResultEl();
-  const llm = { provider: d.provider, model: d.model, baseUrl: d.baseUrl, searchProvider: d.searchProvider };
+  const llm = {
+    provider: d.provider, model: d.model, baseUrl: d.baseUrl, searchProvider: d.searchProvider,
+    openRouterSiteUrl: d.openRouterSiteUrl, openRouterTitle: d.openRouterTitle,
+    anthropicVersion: d.anthropicVersion, anthropicBeta: d.anthropicBeta,
+  };
   if (d.clearKey) llm.apiKey = null;
   else if (d.apiKey) llm.apiKey = d.apiKey;
   const result = await fetchJsonSafe('/api/llm/test', {
@@ -4246,6 +4311,11 @@ async function testLlmFromSettings() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ llm }),
   });
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = t('settings.testConnection');
+  }
+  if (state.settingsTestResult !== pending) return;
   if (result.status === 0) {
     state.settingsTestResult = { type: 'fail', text: t('settings.testError', { error: result.data.error || 'network error' }) };
   } else if (result.ok && result.data.ok) {
@@ -4262,10 +4332,6 @@ async function testLlmFromSettings() {
       type: 'fail',
       text: t('settings.testFail', { error: result.data.error || 'Unknown error' }),
     };
-  }
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = t('settings.testConnection');
   }
   updateTestResultEl();
 }
@@ -4411,6 +4477,8 @@ async function saveSettingsModal() {
   collectSettingsTab();
   const d = state.settingsDraft;
   state.settingsBusy = true;
+  $('settingsBody').inert = true;
+  $('settingsTabs').inert = true;
   state.settingsStatus = t('settings.saving');
   state.settingsStatusError = false;
   updateSettingsFooter();
@@ -4476,11 +4544,16 @@ async function saveSettingsModal() {
     showToast(state.settingsStatus, 'error', 4800);
   } finally {
     state.settingsBusy = false;
+    $('settingsBody').inert = false;
+    $('settingsTabs').inert = false;
     updateSettingsFooter();
   }
 }
 
 async function openSettings(tab = 'llm') {
+  if (state.settingsOpen) return;
+  state.settingsOpener = document.activeElement;
+  const request = state.settingsRequest = Symbol();
   state.settingsOpen = true;
   state.settingsTab = tab;
   state.settingsStatus = '';
@@ -4493,11 +4566,14 @@ async function openSettings(tab = 'llm') {
   state.cleanupError = false;
   document.body.style.overflow = 'hidden';
   renderSettingsModal();
+  $('settingsCloseBtn').focus();
+  for (const el of document.querySelectorAll('body > header, body > main')) el.inert = true;
   try {
     const [settingsResult, storageResult] = await Promise.all([
       fetchJsonSafe('/api/settings', { cache: 'no-store' }),
       fetchJsonSafe('/api/storage', { cache: 'no-store' }),
     ]);
+    if (state.settingsRequest !== request) return;
     if (!settingsResult.ok) throw new Error(settingsResult.data.error || 'Settings failed');
     state.remote = settingsResult.data;
     if (storageResult.ok) state.storageInfo = storageResult.data;
@@ -4506,6 +4582,7 @@ async function openSettings(tab = 'llm') {
     if (!state.voices.length) loadVoices();
     if (state.settingsOpen) renderSettingsModal();
   } catch (err) {
+    if (state.settingsRequest !== request) return;
     state.settingsStatus = t('settings.loadFail', { msg: err.message || '' });
     state.settingsStatusError = true;
     updateSettingsFooter();
@@ -4513,6 +4590,9 @@ async function openSettings(tab = 'llm') {
 }
 
 function closeSettings() {
+  if (state.settingsBusy) return;
+  state.settingsRequest = null;
+  $('settingsBody').replaceChildren();
   state.settingsOpen = false;
   state.settingsDraft = null;
   state.settingsTestResult = null;
@@ -4523,6 +4603,8 @@ function closeSettings() {
   document.body.style.overflow = '';
   const modal = $('settingsModal');
   if (modal) modal.classList.add('hidden');
+  for (const el of document.querySelectorAll('body > header, body > main')) el.inert = false;
+  state.settingsOpener?.focus();
   renderConfig();
   renderLeaderboard();
   renderModelSection();
@@ -4533,6 +4615,10 @@ async function loadRemoteSettings() {
   const result = await fetchJsonSafe('/api/settings', { cache: 'no-store' });
   if (!result.ok) return;
   state.remote = result.data;
+  if (!state.localAudio && result.data.settings?.audio) {
+    state.bgm = result.data.settings.audio.bgm;
+    state.sfx = result.data.settings.audio.sfx;
+  }
   if (result.data.settings?.brand) state.brand = { ...state.brand, ...result.data.settings.brand };
   saveSettings();
   renderConfig();
@@ -4579,6 +4665,7 @@ function bindEvents() {
 
   $('newsList').addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest('a')) return;
     const card = event.target.closest('.news-card');
     if (!card) return;
     event.preventDefault();
@@ -4615,7 +4702,7 @@ function bindEvents() {
     const platform = btn.dataset.platform;
     if (!PLATFORM_NAMES[platform] || platform === state.platform) return;
     state.platform = platform;
-    if (state.script) {
+    if (state.script || state.scriptLoading) {
       clearScriptState();
       state.result = null;
     }
@@ -4629,7 +4716,7 @@ function bindEvents() {
     const duration = Number(btn.dataset.duration);
     if (![30, 45, 60].includes(duration) || duration === state.duration) return;
     state.duration = duration;
-    if (state.script) {
+    if (state.script || state.scriptLoading) {
       clearScriptState();
       state.result = null;
     }
@@ -4700,6 +4787,13 @@ function bindEvents() {
     setView('config');
   });
 
+  $('scriptView').addEventListener('input', (event) => {
+    if (!state.factChecked || !event.target.matches('#editTitle, #editCaption, #editHashtags, [data-field]')) return;
+    if (['rate', 'instruction'].includes(event.target.dataset.field)) return;
+    state.factChecked = false;
+    $('factCheckToggle').checked = false;
+    setScriptBusy(state.scriptLoading);
+  });
   $('editTitle').addEventListener('input', (event) => {
     if (state.script) state.script.title = event.target.value;
   });
@@ -4839,6 +4933,7 @@ function bindEvents() {
     stopResultVideo();
     stopSceneAudio();
     stopPreview();
+    state.historySource = null;
     state.selectedNewsId = null;
     clearScriptState();
     state.result = null;
@@ -4892,6 +4987,7 @@ function bindEvents() {
     if (!tab) return;
     collectSettingsTab();
     state.settingsTab = tab.dataset.settingsTab;
+    $('settingsBody').scrollTop = 0;
     state.settingsTestResult = null;
     renderSettingsModal();
   });
@@ -4935,6 +5031,8 @@ function bindEvents() {
     if (!btn || state.view === 'rendering') return;
     const next = btn.dataset.voiceLang === 'zh' ? 'zh' : 'en';
     if (next === voiceLanguage()) return;
+    if (state.scriptLoading) clearScriptState();
+    state.factChecked = false;
     state.voiceLanguage = next;
     saveSettings();
     stopPreview();
@@ -4943,7 +5041,7 @@ function bindEvents() {
   });
   $('bilingualToggle')?.addEventListener('change', (event) => {
     state.bilingual = Boolean(event.target.checked);
-    if (state.script) {
+    if (state.script || state.scriptLoading) {
       clearScriptState();
       state.result = null;
       state.factChecked = false;
@@ -4952,10 +5050,12 @@ function bindEvents() {
     renderConfig();
   });
   $('bgmSelect')?.addEventListener('change', (event) => {
+    state.localAudio = true;
     state.bgm = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'].includes(event.target.value) ? event.target.value : 'tech-pulse';
     saveSettings();
   });
   $('sfxToggle')?.addEventListener('change', (event) => {
+    state.localAudio = true;
     state.sfx = Boolean(event.target.checked);
     saveSettings();
   });
@@ -5068,11 +5168,12 @@ async function restoreActiveJobOnInit() {
   }
   if (!saved?.id) return;
   const result = await fetchJsonSafe(`/api/jobs/${encodeURIComponent(saved.id)}`, { cache: 'no-store' });
-  if (!result.ok) {
+  if (state.view !== 'config' || state.selectedNewsId || state.renderingStarting) return;
+  if (!result.ok && result.status === 404) {
     clearActiveJob();
     return;
   }
-  const data = result.data;
+  const data = result.ok && (result.data.status || result.data.jobStatus) ? result.data : { id: saved.id, status: 'running', detail: t('toast.reconnecting') };
   const status = data.status || data.jobStatus;
   if (status === 'done') {
     clearActiveJob();
@@ -5113,6 +5214,7 @@ async function init() {
   renderModelSection();
   renderQueue();
   await Promise.allSettled([
+    restoreActiveJobOnInit(),
     loadRemoteSettings(),
     loadNews(),
     loadVoices(),
@@ -5121,7 +5223,6 @@ async function init() {
     loadQueue({ silent: true }),
     loadTrendingModels(),
   ]);
-  await restoreActiveJobOnInit();
   if (!state.queueTimer) {
     state.queueTimer = setInterval(() => {
       if (!document.hidden && !state.queueRefreshing) loadQueue({ silent: true });

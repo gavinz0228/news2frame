@@ -157,7 +157,7 @@ function sanitizeScriptInput(raw, news, language, research) {
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= researchCount)
       .filter((n, i, arr) => arr.indexOf(n) === i)
       .slice(0, 3);
-    const narrationAlt = clean(scene?.narrationAlt, limits.narration);
+    const narrationAlt = cleanString(scene?.narrationAlt, SCRIPT_LIMITS[language === 'zh' ? 'en' : 'zh'].narration, language === 'zh');
     const instruction = clean(scene?.instruction, 120);
     const sceneRateRaw = Number(scene?.rate);
     const sceneRate = Number.isFinite(sceneRateRaw) && sceneRateRaw > 0
@@ -274,7 +274,7 @@ export function sanitizeRenderPayload(body = {}) {
       }))
     : [];
   const script = sanitizeScriptInput(body.script, news, language, research);
-  const bilingual = Boolean(body.bilingual) || script.scenes.some((scene) => Boolean(scene.narrationAlt));
+  const bilingual = body.bilingual === undefined ? script.scenes.some(scene => scene.narrationAlt) : Boolean(body.bilingual);
   const audioInput = body.audio && typeof body.audio === 'object' ? body.audio : {};
   const defaultBgm = stored.audio?.bgm || 'tech-pulse';
   const bgm = BGM_PRESETS.includes(audioInput.bgm) ? audioInput.bgm : BGM_PRESETS.includes(defaultBgm) ? defaultBgm : 'none';
@@ -405,6 +405,12 @@ export function getJobSummary(id) {
 export function createJob(body, options = {}) {
   const payload = sanitizeRenderPayload(body);
   const { language, platform } = payload;
+  if (payload.voiceLanguage !== language) {
+    const missing = payload.script.scenes.findIndex(scene => !scene.narrationAlt);
+    if (missing >= 0) throw new Error(tx(language,
+      `第 ${missing + 1} 个场景缺少配音译文，请补充译文或切换配音语言`,
+      `Scene ${missing + 1} needs a translated voiceover. Add the translation or change the voice language.`));
+  }
   const id = `n${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
   const job = {
     id,
@@ -597,7 +603,7 @@ async function runPipeline(job, payload, control) {
     checkCancelled(control);
     try {
       const result = await synthesizeSpeechDetailed({
-        text: scene.narration,
+        text: language === voiceLanguage ? scene.narration : scene.narrationAlt,
         voice,
         rate: scene.rate || rate,
         out: audioPaths[index],
@@ -678,7 +684,8 @@ async function runPipeline(job, payload, control) {
     log(job, tx(language, '未找到可用配图，将使用渐变/网格背景', 'No usable article images found; using gradient/grid backgrounds'));
   }
 
-  const { total, timeline } = buildTimeline(script.scenes, durations);
+  const captionScenes = bilingual ? script.scenes : script.scenes.map(({ narrationAlt, ...scene }) => scene);
+  const { total, timeline } = buildTimeline(captionScenes, durations);
   assignSceneMedia(timeline, images);
   log(
     job,
@@ -1105,11 +1112,14 @@ export async function cleanupOutputs({ keep } = {}) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const dir = path.join(OUTPUT_DIR, entry.name);
+    if (!/^n[a-z0-9]+[a-f0-9]{6}$/.test(entry.name)) continue;
     let createdAt = '';
     try {
       const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+      if (meta.id !== entry.name) continue;
       createdAt = String(meta.createdAt || meta.finishedAt || '');
     } catch {
+      if (!jobs.has(entry.name)) continue;
       const stat = await fs.stat(dir).catch(() => null);
       createdAt = stat ? stat.mtime.toISOString() : '';
     }
@@ -1142,7 +1152,6 @@ export async function cleanupOutputs({ keep } = {}) {
       // ignore
     }
   }
-  await fs.rm(path.join(DATA_DIR, 'tmp'), { recursive: true, force: true }).catch(() => {});
   return { kept, removed, freedBytes, keep: keepCount };
 }
 

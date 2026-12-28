@@ -818,7 +818,8 @@ Return only one valid JSON object in this exact shape: {"translations":["transla
       return rows.map((row, index) => {
         const rawText = cleanString(row, limits.narration, targetLanguage === 'en');
         const toned = applyToneReplacements(rawText, targetLanguage, false);
-        return toned || cleanString(lines[index], limits.narration, targetLanguage === 'en');
+        if (typeof row !== 'string' || !toned) throw new Error('Missing translation for scene ' + (index + 1));
+        return toned;
       });
     } catch (err) {
       lastError = err;
@@ -883,7 +884,7 @@ export async function generateScript(input = {}) {
   const finalize = async (script, { toneSanitized = false } = {}) => {
     let outputScript = { ...script, risk: assessRisk(news, script, language) };
     let translationError = null;
-    if (bilingual) {
+    if (bilingual || (['zh', 'en'].includes(input.voiceLanguage) && input.voiceLanguage !== language)) {
       try {
         const translations = await translateNarrations(script.scenes, language);
         outputScript = {

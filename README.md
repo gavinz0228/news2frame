@@ -20,6 +20,7 @@ The UI is bilingual Chinese / English with **English as the default** and a pers
 - **Five leaderboard sources** in a tabbed panel: LiveBench, LMArena (public Hugging Face leaderboard dataset), Artificial Analysis, SWE-bench, and OpenCompass (best-effort; shows unavailable if unreachable). Each source has its own cache, error isolation, and stale fallback.
 - **LiveBench history**: recent releases are compared in a top-model score history strip alongside per-category score columns.
 - **Hugging Face model info card** (for trending model stories and in a dedicated panel): parameters, license, context length, pipeline, base models, GGUF/quantization formats, VRAM estimates for FP16 / Q8_0 / Q4_K_M, downloads, likes, and locally recorded download snapshots.
+- **Benchmarks in the news list**: stories that link to a Hugging Face model pick up scores from its model card (marked as self-reported) and, when the model name matches exactly, its LiveBench / LMArena rank. The script prompt receives the same data and is told not to add numbers.
 
 ### Scripts, LLM providers, citations, and risk
 

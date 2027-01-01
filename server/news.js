@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { enrichWithBenchmarks } from './benchmarks.js';
 
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
@@ -74,7 +75,7 @@ const SOURCES = [
     url: 'https://simonwillison.net/atom/everything/',
     defaultCategory: 'ai',
     titlePattern:
-      /\b(ai|llm|llms|models?|gpt|chatgpt|claude|gemini|openai|anthropic|ollama|llama|mistral|qwen|deepseek|inference|quantiz\w*|gguf|transformers?|embeddings?|prompts?|agents?|evals?|benchmarks?|tool use|mcp|vision|speech|whisper|rag|fine[- ]tun\w*|copilot|codex|vllm|safetensors?)\b/i,
+      /\b(ai|llm|llms|models?|gpt|chatgpt|claude|gemini|openai|anthropic|ollama|llama|mistral|qwen|deepseek|inference|quantiz\w*|gguf|transformers?|embeddings?|prompts?|agents?|evals?|benchmarks?|tool use|mcp|vision|speech|whisper|rag|grok|kimi|glm|gemma|minimax|nemotron|open[- ]weights?|fine[- ]tun\w*|copilot|codex|vllm|safetensors?)\b/i,
   },
   {
     id: 'mittr',
@@ -353,6 +354,10 @@ const CATEGORY_RULES = [
   },
 ];
 
+// A percentage score on a named test, e.g. "64.9% on Physics-IQ".
+const SCORE_ON_TEST_RE =
+  /\b\d+(?:\.\d+)?%\s+on\s+(?:the\s+)?(?:[\w+.-]*(?:bench\w*|-IQ|-AGI|MMLU[\w-]*|GPQA[\w-]*|HumanEval\+?|GSM8K|AIME))(?![\w-])/i;
+
 function classifyCategories(text) {
   const keys = [];
   for (const rule of CATEGORY_RULES) {
@@ -381,6 +386,12 @@ function buildItem({ source, title, summary, url, publishedAt, hotValue }) {
   if (!cleanTitle || !url) return null;
   const cleanSummary = truncate(cleanText(summary), 160);
   const matched = classifyCategories(`${cleanTitle} ${cleanSummary}`);
+  // Scores are often mentioned past the visible part of the summary.
+  const fullText = `${cleanTitle} ${cleanText(summary).slice(0, 4000)}`;
+  const benchmarkRule = CATEGORY_RULES.find((rule) => rule.key === 'benchmark');
+  if (!matched.includes('benchmark') && (benchmarkRule.re.test(fullText) || SCORE_ON_TEST_RE.test(fullText))) {
+    matched.push('benchmark');
+  }
   const categories = [
     ...new Set([...(source.preferDefault ? [source.defaultCategory] : []), ...matched, source.defaultCategory].filter(Boolean)),
   ];
@@ -597,7 +608,7 @@ async function loadNews() {
     dateLabelEn: labelEn,
     dateISO: iso,
     updatedAt: new Date().toISOString(),
-    items: withScores(ordered),
+    items: withScores(await enrichWithBenchmarks(ordered)),
     sources: SOURCES.map(({ id, label, short }) => ({
       id,
       label,

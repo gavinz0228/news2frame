@@ -1419,6 +1419,7 @@ function pickNewsPayload(item) {
     title: item.title,
     sourceLabel: item.sourceLabel || '',
     summary: item.summary || '',
+    details: item.details || '',
     url: item.url || '',
   };
 }
@@ -1522,6 +1523,7 @@ async function startBatchFromSelection() {
           id: item.id,
           title: item.title,
           summary: item.summary,
+          details: item.details,
           url: item.url,
           sourceLabel: item.sourceLabel,
           sourceId: item.sourceId,

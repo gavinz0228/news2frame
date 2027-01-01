@@ -510,6 +510,7 @@ function buildChineseMessages({ news, platform, targetDuration, sceneCount, extr
     `标题：${news.title}`,
     news.sourceLabel ? `来源：${news.sourceLabel}` : '',
     news.summary ? `简介：${news.summary}` : '',
+    news.details ? `跑分资料：${news.details}（标注 Self-reported 的是发布方自报分数，口播中要说明；不要补充资料里没有的分数或排名）` : '',
   ].filter(Boolean);
 
   const user = `【新闻信息】
@@ -578,6 +579,7 @@ Follow these rules strictly:
     `Headline: ${news.title}`,
     news.sourceLabel ? `Source: ${news.sourceLabel}` : '',
     news.summary ? `Summary: ${news.summary}` : '',
+    news.details ? `Benchmark data: ${news.details} (say when a score is self-reported; do not add scores or ranks that are not listed)` : '',
   ].filter(Boolean);
 
   const user = `[STORY]
@@ -842,6 +844,7 @@ export async function generateScript(input = {}) {
     title: cleanString(newsInput.title, 160),
     sourceLabel: cleanString(newsInput.sourceLabel, 40),
     summary: cleanString(newsInput.summary, 400),
+    details: cleanString(newsInput.details, 600),
     url: cleanString(newsInput.url, 500),
   };
   const platform = PLATFORMS[input.platform] ? input.platform : 'xiaohongshu';

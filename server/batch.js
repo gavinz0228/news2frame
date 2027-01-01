@@ -299,6 +299,7 @@ function makeBatchItems(newsItems) {
     news: {
       title: clean(item.title, 160),
       summary: clean(item.summary, 400),
+      details: clean(item.details, 600),
       url: clean(item.url, 500),
       sourceLabel: clean(item.sourceLabel, 40),
       sourceId: clean(item.sourceId, 40),

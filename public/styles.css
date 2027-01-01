@@ -97,7 +97,7 @@ code {
 }
 
 .topbar-inner {
-  max-width: 1240px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 12px 24px;
   display: flex;
@@ -240,7 +240,7 @@ code {
 
 /* ---------- Page layout ---------- */
 .page {
-  max-width: 1240px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 0 24px 54px;
 }

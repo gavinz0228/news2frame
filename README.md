@@ -56,8 +56,8 @@ The UI is bilingual Chinese / English with **English as the default** and a pers
 
 - **Batch generation**: multi-select cards in batch mode; batch items run sequentially (script → render → wait) with per-item state and linked jobs. Manual batches use the current studio config.
 - **Auto-pick & generate** and **daily schedule** (Settings → Automation): local `HH:MM` time, 1–10 items, min score, categories, keywords, platform/duration/language/voice language/voice/rate/bilingual/BGM/SFX/extra. The scheduler checks every 30 s, runs once per local day, skips if a batch is active, and records state in `data/scheduler-state.json`.
-- **Persistent jobs**: every state/log update writes `data/jobs/<id>.json`. Page refresh resumes an active job (id in local storage); after a restart, unfinished jobs show as interrupted and can be retried from the saved payload. Running jobs can be cancelled (active process killed) and retried. Batches persist to `data/batches.json`.
-- **Settings modal** (top-bar **Settings**): tabs for LLM (provider, model, base URL, API key, web search, OpenRouter site URL/title, Anthropic API version/beta, Test connection, Ollama discovery), TTS (provider, model, base URL, key, fallback provider/voice, Fish/Piper parameters, cloning), Brand, Audio, Automation, **Tools** (`bl`, HyperFrames, ffmpeg, ffprobe, Edge TTS, and Python binary paths), and Storage (usage summary, keep count, Clean old renders). Keys are stored per provider in `data/settings.json`, masked in API responses, and can be cleared explicitly; environment variables remain a fallback. Every setting except `PORT`/`HOST` can be changed from this UI — nothing requires editing `.env`.
+- **Persistent jobs**: every state/log update writes `data/jobs/<id>.json`. Page refresh resumes an active job (id in local storage); after a restart, unfinished jobs show as interrupted and can be retried from the saved payload. Renders run one at a time by default (Settings → Storage allows up to 4); extra jobs wait in a queue. Queued and running jobs can be cancelled (active render or mix process killed) and retried. Records of failed or cancelled runs are kept for the newest 100. Batches persist to `data/batches.json`.
+- **Settings modal** (top-bar **Settings**): tabs for LLM (provider, model, base URL, API key, web search, OpenRouter site URL/title, Anthropic API version/beta, Test connection, Ollama discovery), TTS (provider, model, base URL, key, fallback provider/voice, Fish/Piper parameters, cloning), Brand, Audio, Automation, **Tools** (`bl`, HyperFrames, ffmpeg, ffprobe, Edge TTS, and Python binary paths), and Storage (usage summary, keep count, Clean old renders). Keys are stored per provider in `data/settings.json`, masked in API responses, and can be cleared explicitly; environment variables remain a fallback. Every setting except `PORT`, `HOST`, `NEWS2FRAME_ALLOWED_HOSTS` and `TZ` can be changed from this UI — nothing requires editing `.env`.
 - **Storage cleanup**: `GET /api/storage` reports render count and disk usage; `POST /api/cleanup` deletes old renders beyond the newest N (default 12; active renders never deleted), matching job records, and `data/tmp/`.
 
 ## Pipeline
@@ -115,7 +115,7 @@ npx news2frame --data-dir ./my-data --output-dir ./my-output --env ./.env
 
 ```bash
 # Pull the prebuilt image from GHCR (published on pushes to main and v*.*.* tags)
-docker run -d --name news2frame -p 8787:8787 \
+docker run -d --name news2frame -p 127.0.0.1:8787:8787 \
   -v "$(pwd)/data:/app/data" \
   -v "$(pwd)/output:/app/output" \
   ghcr.io/gavinz0228/news2frame:latest
@@ -292,12 +292,15 @@ Voice listing, previews, per-scene synthesis, fallback, and cloning follow `TTS_
 
 ## Environment variables
 
-Everything below can also be set from the web UI (Settings modal); saved UI values win over the environment. Only `PORT` and `HOST` are env-only because they bind at startup. Tool paths (`BL_BIN`, `HYPERFRAMES_BIN`, `FFMPEG_BIN`, `FFPROBE_BIN`, `EDGE_TTS_BIN`, `PYTHON_BIN`) map to **Settings → Tools**; the OpenRouter/Anthropic header variables map to provider-conditional fields in **Settings → LLM**.
+Everything below can also be set from the web UI (Settings modal); saved UI values win over the environment. Only `PORT` and `HOST` (bound at startup), `NEWS2FRAME_ALLOWED_HOSTS` (a security boundary) and `TZ` are env-only. Tool paths (`BL_BIN`, `HYPERFRAMES_BIN`, `FFMPEG_BIN`, `FFPROBE_BIN`, `EDGE_TTS_BIN`, `PYTHON_BIN`) map to **Settings → Tools**; the OpenRouter/Anthropic header variables map to provider-conditional fields in **Settings → LLM**.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP port |
 | `HOST` | `127.0.0.1` | Listen address (Docker: `0.0.0.0`) |
+| `NEWS2FRAME_ALLOWED_HOSTS` | empty | Extra host names the server accepts (comma separated) |
+| `NEWS2FRAME_RENDER_CONCURRENCY` | `1` | Simultaneous renders, 1–4 (also Settings → Storage) |
+| `TZ` | `UTC` in Docker | Time zone for the daily schedule |
 | `LLM_PROVIDER` | `bailian` | `openai`, `openrouter`, `deepseek`, `anthropic`, `gemini`, `xai`, `groq`, `mistral`, `ollama`, `custom`, or `bailian` |
 | `LLM_MODEL` | provider default | Model override for the active provider |
 | `WEB_SEARCH_PROVIDER` | `auto` | `auto`, `none`, `bailian`, `openai`, `anthropic`, or `openrouter` |
@@ -454,7 +457,7 @@ Both npm (`news2frame`) and GHCR (`ghcr.io/gavinz0228/news2frame`) publish autom
 - TTS depends on the selected provider's key, CLI, or local server. Edge TTS, Piper, CosyVoice, and local TTS require their tools/services. Bailian TTS defaults to `qwen-audio-3.1-tts-flash`; Token Plan uses `qwen-audio-3.0-tts-plus` and voice IDs are model-specific.
 - Video durations follow actual TTS audio durations with a 0.15 s lead-in per scene and ~2.4 s closing hold; target budgets aim for 30/45/60 s but final videos can run slightly longer.
 - Tone checking uses fixed banned lists; add new slang to `TONE_BANNED` if needed. BGM/SFX are synthesized originals; check platform rules for synthetic media disclosure and source attribution.
-- `hyperframes check` can report the advisory `timeline_track_too_dense` lint hint; it does not affect rendering. This is a local single-user tool with no authentication; keep `HOST=127.0.0.1` unless LAN exposure is acceptable.
+- `hyperframes check` can report the advisory `timeline_track_too_dense` lint hint; it does not affect rendering. This is a local single-user tool with no authentication; keep `HOST=127.0.0.1` unless LAN exposure is acceptable. The server rejects cross-site and cross-origin API requests and unfamiliar `Host` names (DNS rebinding protection): IP addresses, `localhost`, single-label names and `*.local` are accepted; list reverse-proxy or VPN domain names in `NEWS2FRAME_ALLOWED_HOSTS`. Docker Compose publishes the port on `127.0.0.1` only. `data/settings.json` is written owner-readable, and a corrupt file is copied to `settings.json.corrupt-<time>` before defaults are used.
 - Docker build requires Docker Engine/Compose v2 with network access for apt, npm, pip, and Chromium/font packages. Piper/CosyVoice are not bundled in the image.
 
 ## Troubleshooting

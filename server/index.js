@@ -2,11 +2,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
+import { checkRequest, parseAllowedHosts } from './security.js';
 import { getNews, autoPickNews } from './news.js';
 import { getLeaderboards } from './leaderboards.js';
 import { getTrendingModels, getModelInfo } from './modelinfo.js';
 import { generateScript } from './script.js';
-import { listVoices, getVoicePreview, getTtsInfo, getTtsCatalog, cloneVoice, synthesizeSpeechDetailed, TTS_MODEL } from './voice.js';
+import { listVoices, getVoicePreview, getTtsInfo, getTtsCatalog, cloneVoice, synthesizeSpeechDetailed } from './voice.js';
 import {
   getLlmInfo,
   getProviderCatalog,
@@ -51,6 +53,7 @@ import { APP_ROOT } from './paths.js';
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
+const ALLOWED_HOSTS = parseAllowedHosts(process.env.NEWS2FRAME_ALLOWED_HOSTS);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -176,7 +179,8 @@ async function serveFile(req, res, filePath, options = {}) {
       res.end();
       return;
     }
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    // pipeline closes the file when the client aborts and swallows the error.
+    pipeline(fs.createReadStream(filePath, { start, end }), res, () => {});
     return;
   }
 
@@ -186,7 +190,7 @@ async function serveFile(req, res, filePath, options = {}) {
     res.end();
     return;
   }
-  fs.createReadStream(filePath).pipe(res);
+  pipeline(fs.createReadStream(filePath), res, () => {});
 }
 
 function withTimeout(promise, ms, label) {
@@ -269,7 +273,7 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && pathname === '/api/health') {
     sendJson(res, 200, {
       ok: true,
-      ttsModel: TTS_MODEL,
+      ttsModel: getTtsInfo().model || '',
       tts: getTtsInfo(),
       llm: getLlmInfo(),
       time: new Date().toISOString(),
@@ -643,9 +647,18 @@ async function handleApi(req, res, url) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const url = new URL(req.url || '/', 'http://localhost');
     const { pathname } = url;
     const method = req.method || 'GET';
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const blocked = checkRequest({ method, pathname, headers: req.headers }, ALLOWED_HOSTS);
+    if (blocked) {
+      sendError(res, 403, blocked);
+      return;
+    }
 
     if (pathname.startsWith('/api/')) {
       await handleApi(req, res, url);

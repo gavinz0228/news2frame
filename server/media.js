@@ -167,10 +167,16 @@ async function fetchImageBuffer(url) {
   if (contentLength > MAX_IMAGE_BYTES) throw new Error('Image is too large');
   if (contentType && !contentType.startsWith('image/')) throw new Error(`Not an image (${contentType})`);
   if (contentType.includes('svg')) throw new Error('SVG images are not supported');
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (!buffer.length) throw new Error('Empty image');
-  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('Image is too large');
-  return buffer;
+  // Stream so a response without Content-Length cannot fill memory.
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of res.body || []) {
+    total += chunk.length;
+    if (total > MAX_IMAGE_BYTES) throw new Error('Image is too large');
+    chunks.push(chunk);
+  }
+  if (!total) throw new Error('Empty image');
+  return Buffer.concat(chunks);
 }
 
 export async function prepareSceneImages(candidates, projectDir, { max = 3 } = {}) {

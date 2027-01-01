@@ -46,6 +46,11 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ error: { message: 'no queued mock script' } }));
     return;
   }
+  if (next.httpError) {
+    res.writeHead(next.httpError, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Incorrect API key' } }));
+    return;
+  }
   send(typeof next === 'string' ? next : JSON.stringify(next));
 });
 
@@ -361,4 +366,14 @@ test('generateScript falls back to deterministic tone cleanup after repeated vio
   assert.equal(result.meta.toneSanitized, true);
   assert.ok(!/game-changer/i.test(result.script.title));
   assert.equal(script.findToneIssues(result.script, 'en').length, 0);
+});
+
+test('generateScript stops at once when the provider rejects the credentials', async () => {
+  requests.length = 0;
+  pendingScripts.push({ httpError: 401 });
+  await assert.rejects(
+    script.generateScript({ news: { title: 'Rejected key' }, language: 'en', targetDuration: 30 }),
+    /401/,
+  );
+  assert.equal(requests.length, 1);
 });

@@ -21,6 +21,7 @@ RUN apt-get update \
         fonts-noto-cjk \
         python3 \
         python3-pip \
+        tzdata \
         zip \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g hyperframes@0.9.86 bailian-cli@2.22.0 \

@@ -461,7 +461,9 @@ async function convertToMp3(input, output) {
 }
 
 async function loadDynamicVoices(provider, cfg, { force = false } = {}) {
-  const memo = voicesMemo.get(provider);
+  // Keyed on the connection details so a changed key, URL or model takes effect at once.
+  const memoKey = JSON.stringify([provider, cfg.model, cfg.baseUrl, cfg.apiKey]);
+  const memo = voicesMemo.get(memoKey);
   if (!force && memo && Date.now() - memo.at < VOICES_TTL_MS) return memo.payload;
 
   if (provider === 'openai') {
@@ -476,9 +478,9 @@ async function loadDynamicVoices(provider, cfg, { force = false } = {}) {
     } catch {
       disk = null;
     }
-    if (!force && Array.isArray(disk?.payload?.voices) && Date.now() - disk.at < VOICES_TTL_MS) {
+    if (!force && disk?.model === cfg.model && Array.isArray(disk?.payload?.voices) && Date.now() - disk.at < VOICES_TTL_MS) {
       const payload = { model: disk.payload.model || cfg.model, voices: disk.payload.voices };
-      voicesMemo.set(provider, { at: disk.at, payload });
+      voicesMemo.set(memoKey, { at: disk.at, payload });
       return payload;
     }
     try {
@@ -499,9 +501,9 @@ async function loadDynamicVoices(provider, cfg, { force = false } = {}) {
         .filter(Boolean);
       if (!voices.length) throw new Error('Voice list is empty');
       const payload = { model: data?.model || cfg.model, voices };
-      voicesMemo.set(provider, { at: Date.now(), payload });
+      voicesMemo.set(memoKey, { at: Date.now(), payload });
       await fs.mkdir(DATA_DIR, { recursive: true });
-      await fs.writeFile(diskFile, JSON.stringify({ at: Date.now(), payload }, null, 2), 'utf8');
+      await fs.writeFile(diskFile, JSON.stringify({ at: Date.now(), model: cfg.model, payload }, null, 2), 'utf8');
       return payload;
     } catch (err) {
       if (Array.isArray(disk?.payload?.voices) && disk.payload.voices.length) {
@@ -534,7 +536,7 @@ async function loadDynamicVoices(provider, cfg, { force = false } = {}) {
         .filter(Boolean);
       if (!voices.length) throw new Error('No voices returned');
       const payload = { model: cfg.model, voices };
-      voicesMemo.set(provider, { at: Date.now(), payload });
+      voicesMemo.set(memoKey, { at: Date.now(), payload });
       return payload;
     } catch (err) {
       const fallback = {
@@ -573,7 +575,7 @@ async function loadDynamicVoices(provider, cfg, { force = false } = {}) {
         .filter(Boolean);
       if (!voices.length) throw new Error('No Fish Audio voices returned');
       const payload = { model: cfg.model, voices };
-      voicesMemo.set(provider, { at: Date.now(), payload });
+      voicesMemo.set(memoKey, { at: Date.now(), payload });
       return payload;
     } catch (err) {
       return { model: cfg.model, voices: fallbackVoices(), warning: `Fish Audio voice list unavailable (${err.message})` };
@@ -838,7 +840,8 @@ async function synthesizeEdge(cfg, { text, voiceId, rate, out }) {
   const bin = resolveTool('edgeTtsBin');
   const tmp = `${out}.${process.pid}.edge`;
   await fs.mkdir(path.dirname(out), { recursive: true });
-  const args = ['--voice', voiceId, `--rate=${rateArg}`, '--text', text, '--write-media', tmp];
+  // `--text=` form: narration starting with "-" would otherwise be parsed as an option.
+  const args = ['--voice', voiceId, `--rate=${rateArg}`, `--text=${text}`, '--write-media', tmp];
   let primaryError = null;
   try {
     await runCommand(bin, args, { timeoutMs: 60000 });
@@ -1074,6 +1077,10 @@ export async function synthesizeSpeechDetailed({
       await fs.rm(out, { force: true }).catch(() => {});
     }
   }
+  const failures = attempts.filter((item) => !item.ok);
+  if (failures.length > 1) {
+    throw new Error(failures.map((item) => `${item.provider}: ${item.error}`).join(' | '));
+  }
   throw new Error(lastError?.message || 'TTS synthesis failed');
 }
 
@@ -1142,7 +1149,12 @@ export async function getVoicePreview({ voice, rate = 1, language = 'zh' }) {
   const voiceId = sanitizeVoiceId(voice);
   const speechRate = clampRate(rate);
   const lang = language === 'en' ? 'en' : 'zh';
-  const key = createHash('sha1').update(`${voiceId}|${speechRate.toFixed(2)}|${lang}`).digest('hex').slice(0, 16);
+  const resolved = await resolveVoice(voiceId);
+  const cfg = resolveTtsConfig({ provider: resolved.provider });
+  const key = createHash('sha1')
+    .update(JSON.stringify([voiceId, speechRate.toFixed(2), lang, cfg.model, cfg.baseUrl]))
+    .digest('hex')
+    .slice(0, 16);
   const file = path.join(PREVIEW_DIR, `${key}.mp3`);
   let stat = null;
   try {
@@ -1154,7 +1166,7 @@ export async function getVoicePreview({ voice, rate = 1, language = 'zh' }) {
   await fs.mkdir(PREVIEW_DIR, { recursive: true });
   const tmp = path.join(PREVIEW_DIR, `.tmp-${process.pid}-${Date.now()}-${randomBytes(2).toString('hex')}.mp3`);
   try {
-    await synthesizeSpeechDetailed({
+    const result = await synthesizeSpeechDetailed({
       text:
         lang === 'en'
           ? 'Hi, today I will walk you through this trending tech story.'
@@ -1164,12 +1176,14 @@ export async function getVoicePreview({ voice, rate = 1, language = 'zh' }) {
       language: lang,
       out: tmp,
     });
-    await fs.rename(tmp, file);
+    // A fallback voice must not be cached as the requested voice.
+    const target = result.fallbackUsed ? path.join(PREVIEW_DIR, `${key}.fallback.mp3`) : file;
+    await fs.rename(tmp, target);
+    return target;
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;
   }
-  return file;
 }
 
 function audioExtensionFor(filename, mime) {
@@ -1233,7 +1247,7 @@ export async function cloneVoice({ name, audio, filename = '', mime = '', descri
   const ref = decodeReferenceAudio(audio, filename, mime);
   const cfg = resolveTtsConfig({ provider });
   const spec = TTS_CATALOG[cfg.provider];
-  if (!spec.clone) throw new Error(`${cfg.label} does not support voice cloning.`);
+  if (!spec.clone) throw new Error(`${cfg.providerLabel} does not support voice cloning.`);
   let providerVoiceId = '';
   let model = cfg.model;
   let languageHint = language === 'zh' ? 'zh' : 'en';
@@ -1322,7 +1336,7 @@ export async function cloneVoice({ name, audio, filename = '', mime = '', descri
           headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {},
           body: form,
           timeoutMs: 120000,
-          providerLabel: cfg.label,
+          providerLabel: cfg.providerLabel,
         });
         break;
       } catch (err) {
@@ -1331,13 +1345,13 @@ export async function cloneVoice({ name, audio, filename = '', mime = '', descri
     }
     if (!data) {
       throw new Error(
-        `${cfg.label} endpoint does not support voice cloning at /audio/voices/clone (${lastErr?.message || 'not available'}).`,
+        `${cfg.providerLabel} endpoint does not support voice cloning at /audio/voices/clone (${lastErr?.message || 'not available'}).`,
       );
     }
     providerVoiceId = findNestedId(data);
-    if (!providerVoiceId) throw new Error(`${cfg.label} did not return a cloned voice ID.`);
+    if (!providerVoiceId) throw new Error(`${cfg.providerLabel} did not return a cloned voice ID.`);
   } else {
-    throw new Error(`${cfg.label} does not support voice cloning.`);
+    throw new Error(`${cfg.providerLabel} does not support voice cloning.`);
   }
 
   const localId = randomBytes(6).toString('hex');

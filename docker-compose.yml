@@ -4,13 +4,17 @@ services:
     image: news2frame:local
     container_name: news2frame
     ports:
-      - "8787:8787"
+      # The app has no login: publish on this machine only. Change to "8787:8787"
+      # only on a network where everyone may use your API keys.
+      - "127.0.0.1:8787:8787"
     env_file:
       - path: .env
         required: false
     environment:
       HOST: 0.0.0.0
       PORT: 8787
+      # Daily automation runs in the container's local time.
+      TZ: ${TZ:-UTC}
     volumes:
       - ./data:/app/data
       - ./output:/app/output

@@ -767,11 +767,21 @@ export async function autoPickNews({ rules = {}, count = 3, force = false } = {}
   return { picked, payload };
 }
 
+// Concurrent callers share one fetch instead of each hitting every source.
+let inflight = null;
+
 export async function getNews({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && cache.payload && now - cache.at < CACHE_TTL_MS) {
+  if (!force && cache.payload && Date.now() - cache.at < CACHE_TTL_MS) {
     return cache.payload;
   }
+  inflight ||= refreshNews().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+async function refreshNews() {
+  const now = Date.now();
   try {
     const payload = await loadNews();
     if (!payload.items.length) throw new Error('All news sources returned no items');

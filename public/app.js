@@ -193,6 +193,7 @@ const I18N = {
     'steps.render': '渲染 1080×1920 竖屏视频',
     'steps.finalize': '提取封面并保存作品',
     'rendering.steps.prepare': '准备生成任务',
+    'rendering.steps.queued': '排队等待中',
     'rendering.steps.tts': '合成口播配音',
     'rendering.steps.compose': '生成合成工程',
     'rendering.steps.render': '渲染竖屏视频',
@@ -411,6 +412,7 @@ const I18N = {
     'steps.render': 'Render 1080×1920 vertical video',
     'steps.finalize': 'Extract cover & save metadata',
     'rendering.steps.prepare': 'Preparing render job',
+    'rendering.steps.queued': 'Waiting in queue',
     'rendering.steps.tts': 'Synthesizing voiceover',
     'rendering.steps.compose': 'Building composition',
     'rendering.steps.render': 'Rendering vertical video',
@@ -738,6 +740,9 @@ Object.assign(I18N.en, {
   'settings.storageHelp': 'Old renders can be deleted from output/ here. Active jobs are never removed. The zip bundles are recreated on demand.',
   'settings.storeInfo': '{count} renders · outputs {outputs} · data {data}',
   'settings.keep': 'Keep newest renders',
+  'settings.concurrency': 'Simultaneous renders',
+  'settings.discard': 'Discard unsaved settings changes?',
+  'voice.retry': 'Retry',
   'settings.cleanup': 'Clean old renders',
   'settings.cleaning': 'Cleaning…',
   'settings.cleanupOk': 'Removed {n} renders · freed {size}',
@@ -984,6 +989,9 @@ Object.assign(I18N.zh, {
   'settings.storageHelp': '可在此清理 output/ 中的旧成片，正在运行的任务不会被删除；zip 打包会在需要时重新生成。',
   'settings.storeInfo': '{count} 个成片 · outputs {outputs} · data {data}',
   'settings.keep': '保留最新成片数',
+  'settings.concurrency': '同时渲染任务数',
+  'settings.discard': '设置有未保存的修改，确定放弃吗？',
+  'voice.retry': '重试',
   'settings.cleanup': '清理旧成片',
   'settings.cleaning': '清理中…',
   'settings.cleanupOk': '已删除 {n} 个成片，释放 {size}',
@@ -1883,7 +1891,8 @@ function renderVoiceList() {
     return;
   }
   if (state.voicesError && !state.voices.length) {
-    container.innerHTML = `<div class="news-empty" style="padding: 22px 10px">${esc(state.voicesError)}</div>`;
+    container.innerHTML = `<div class="news-empty" style="padding: 22px 10px">${esc(state.voicesError)}<br /><button type="button" class="secondary-btn small">${esc(t('voice.retry'))}</button></div>`;
+    container.querySelector('button').onclick = () => loadVoices({ force: true });
     return;
   }
   const list = activeVoices();
@@ -2962,7 +2971,7 @@ function applyResult(meta, { fromHistory = false } = {}) {
   };
   if (result.platform && PLATFORM_NAMES[result.platform]) state.platform = result.platform;
   if (result.voice?.id) state.voiceByLang[state.voiceLanguage] = result.voice.id;
-  if (Number.isFinite(Number(result.rate))) state.rate = Number(result.rate);
+  if (Number.isFinite(Number(result.rate))) state.rate = Math.min(1.2, Math.max(0.8, Number(result.rate)));
   clearActiveJob();
   saveSettings();
   state.view = 'result';
@@ -2984,12 +2993,20 @@ async function loadHistory() {
   renderRecent();
 }
 
+// The queue polls every few seconds: leave the DOM alone when nothing changed,
+// so covers do not reload and buttons keep focus.
+function setHtml(el, html) {
+  if (el.lastHtml === html) return;
+  el.lastHtml = html;
+  el.innerHTML = html;
+}
+
 function renderRecent() {
   const section = $('recentSection');
   const grid = $('recentGrid');
   if (!state.history.length) {
     section.classList.add('hidden');
-    grid.innerHTML = '';
+    setHtml(grid, '');
     return;
   }
   const visibleHistory = state.history.filter((job) => {
@@ -2998,11 +3015,11 @@ function renderRecent() {
   });
   if (!visibleHistory.length) {
     section.classList.add('hidden');
-    grid.innerHTML = '';
+    setHtml(grid, '');
     return;
   }
   section.classList.remove('hidden');
-  grid.innerHTML = visibleHistory
+  setHtml(grid, visibleHistory
     .map((job) => {
       const title = job.script?.title || job.news?.title || 'Untitled';
       const cover = job.coverUrl || job.video?.coverUrl || '';
@@ -3020,7 +3037,7 @@ function renderRecent() {
         </div>
       </article>`;
     })
-    .join('');
+    .join(''));
 }
 
 /* ---------- LLM leaderboards ---------- */
@@ -3468,9 +3485,9 @@ function renderQueue() {
 
   const batches = state.batches || [];
   if (!batches.length) {
-    batchesEl.innerHTML = `<div class="queue-empty">${esc(state.queueLoading ? t('board.loading') : t('queue.noBatches'))}</div>`;
+    setHtml(batchesEl, `<div class="queue-empty">${esc(state.queueLoading ? t('board.loading') : t('queue.noBatches'))}</div>`);
   } else {
-    batchesEl.innerHTML = batches
+    setHtml(batchesEl, batches
       .map((batch) => {
         const batchStatus = batch.status || 'running';
         const items = Array.isArray(batch.items) ? batch.items : [];
@@ -3510,15 +3527,15 @@ function renderQueue() {
           <div class="batch-items">${itemRows}</div>
         </div>`;
       })
-      .join('');
+      .join(''));
   }
 
   const jobs = state.queueJobs || [];
   if (!jobs.length) {
-    jobsEl.innerHTML = `<div class="queue-empty">${esc(state.queueLoading ? t('board.loading') : t('queue.noJobs'))}</div>`;
+    setHtml(jobsEl, `<div class="queue-empty">${esc(state.queueLoading ? t('board.loading') : t('queue.noJobs'))}</div>`);
     return;
   }
-  jobsEl.innerHTML = jobs
+  setHtml(jobsEl, jobs
     .slice(0, 16)
     .map((job) => {
       const status = job.jobStatus || job.status || 'done';
@@ -3550,7 +3567,7 @@ function renderQueue() {
         ${actions.length ? `<div class="queue-job-actions">${actions.join('')}</div>` : ''}
       </div>`;
     })
-    .join('');
+    .join(''));
 }
 
 async function loadQueue({ silent = false, force = false } = {}) {
@@ -4105,6 +4122,9 @@ function renderSettingsTabHtml() {
           <label class="settings-field">${esc(t('settings.keep'))}
             <input id="outputsKeep" type="number" min="1" max="200" step="1" value="${esc(draft.outputs?.keep ?? 12)}" />
           </label>
+          <label class="settings-field">${esc(t('settings.concurrency'))}
+            <input id="outputsConcurrency" type="number" min="1" max="4" step="1" value="${esc(draft.outputs?.concurrency || '')}" placeholder="1 · ENV: NEWS2FRAME_RENDER_CONCURRENCY" />
+          </label>
         </div>
         <div class="settings-inline">
           <button type="button" class="secondary-btn small" id="settingsCleanupBtn">${esc(t('settings.cleanup'))}</button>
@@ -4206,6 +4226,8 @@ function collectSettingsTab() {
   } else if (state.settingsTab === 'storage') {
     const keep = Number(val('outputsKeep'));
     if (Number.isFinite(keep)) draft.outputs.keep = Math.min(200, Math.max(1, Math.round(keep)));
+    const concurrency = Number(val('outputsConcurrency'));
+    draft.outputs.concurrency = concurrency > 0 ? Math.min(4, Math.round(concurrency)) : 0;
   }
 }
 
@@ -4456,7 +4478,7 @@ async function cleanupFromSettings() {
   if (result.ok) {
     state.cleanupResult = t('settings.cleanupOk', {
       n: Array.isArray(result.data.removed) ? result.data.removed.length : 0,
-      size: formatBytes(result.data.freedBytes || 0),
+      size: result.data.freedBytes ? formatBytes(result.data.freedBytes) : '0 MB',
     });
     if (result.data.storage) state.storageInfo = result.data.storage;
     state.cleanupError = false;
@@ -4523,6 +4545,7 @@ async function saveSettingsModal() {
     if (!res.ok) throw new Error(data.error || 'Save failed');
     state.remote = data;
     state.settingsDraft = makeSettingsDraft(data.settings);
+    state.settingsDirty = false;
     state.brand = { ...state.brand, ...data.settings.brand };
     state.bgm = data.settings.audio?.bgm || state.bgm;
     state.sfx = data.settings.audio?.sfx !== false;
@@ -4564,6 +4587,7 @@ async function openSettings(tab = 'llm') {
   state.cloneStatusError = false;
   state.cleanupResult = '';
   state.cleanupError = false;
+  state.settingsDirty = false;
   document.body.style.overflow = 'hidden';
   renderSettingsModal();
   $('settingsCloseBtn').focus();
@@ -4591,6 +4615,8 @@ async function openSettings(tab = 'llm') {
 
 function closeSettings() {
   if (state.settingsBusy) return;
+  if (state.settingsDirty && !window.confirm(t('settings.discard'))) return;
+  state.settingsDirty = false;
   state.settingsRequest = null;
   $('settingsBody').replaceChildren();
   state.settingsOpen = false;
@@ -4979,6 +5005,12 @@ function bindEvents() {
   /* ---------- v3 feature events ---------- */
   $('settingsBtn')?.addEventListener('click', () => openSettings('llm'));
   $('settingsCloseBtn')?.addEventListener('click', closeSettings);
+  for (const type of ['input', 'change']) {
+    $('settingsBody')?.addEventListener(type, (event) => {
+      // Voice-clone fields are an upload form, not saved settings.
+      if (!String(event.target.id || '').startsWith('clone')) state.settingsDirty = true;
+    });
+  }
   $('settingsModal')?.addEventListener('click', (event) => {
     if (event.target === $('settingsModal')) closeSettings();
   });

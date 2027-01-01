@@ -59,7 +59,6 @@ export const DEFAULT_SETTINGS = {
     baseUrls: {},
     keys: {},
     fallbackProvider: '',
-    fallbackModel: '',
     fallbackVoice: '',
     piperBin: '',
     piperModel: '',
@@ -97,6 +96,7 @@ export const DEFAULT_SETTINGS = {
   },
   outputs: {
     keep: 12,
+    concurrency: 0, // 0 = NEWS2FRAME_RENDER_CONCURRENCY, then 1
   },
 };
 
@@ -163,7 +163,6 @@ function sanitizeSettings(input) {
   out.tts.fallbackProvider = TTS_PROVIDERS.includes(str(tts.fallbackProvider, 30).toLowerCase())
     ? str(tts.fallbackProvider, 30).toLowerCase()
     : '';
-  out.tts.fallbackModel = str(tts.fallbackModel, 160);
   out.tts.fallbackVoice = str(tts.fallbackVoice, 120);
   out.tts.piperBin = str(tts.piperBin, 300);
   out.tts.piperModel = str(tts.piperModel, 500);
@@ -209,14 +208,36 @@ function sanitizeSettings(input) {
   const outputs = src.outputs && typeof src.outputs === 'object' ? src.outputs : {};
   const keep = Math.round(Number(outputs.keep));
   out.outputs.keep = Number.isFinite(keep) ? Math.min(200, Math.max(1, keep)) : DEFAULT_SETTINGS.outputs.keep;
+  const concurrency = Math.round(Number(outputs.concurrency));
+  out.outputs.concurrency = Number.isFinite(concurrency) ? Math.min(4, Math.max(0, concurrency)) : 0;
 
   return out;
 }
 
 function readDiskSettings() {
+  let text;
   try {
-    return sanitizeSettings(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')));
+    text = fs.readFileSync(SETTINGS_FILE, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(`[settings] 无法读取 ${SETTINGS_FILE}：${err.message}`);
+    return clone(DEFAULT_SETTINGS);
+  }
+  try {
+    fs.chmodSync(SETTINGS_FILE, 0o600); // tighten files written by older versions
   } catch {
+    // e.g. a volume that does not support permissions
+  }
+  try {
+    return sanitizeSettings(JSON.parse(text));
+  } catch (err) {
+    // Keep a copy: the next save would otherwise overwrite the stored API keys.
+    const backup = `${SETTINGS_FILE}.corrupt-${Date.now()}`;
+    try {
+      fs.writeFileSync(backup, text, { mode: 0o600 });
+      console.error(`[settings] 设置文件已损坏（${err.message}），已备份到 ${backup}，本次使用默认设置`);
+    } catch (copyErr) {
+      console.error(`[settings] 设置文件已损坏且备份失败：${copyErr.message}`);
+    }
     return clone(DEFAULT_SETTINGS);
   }
 }
@@ -230,7 +251,8 @@ export function getStoredSettings() {
 function writeSettings(settings) {
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
   const tmp = `${SETTINGS_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf8');
+  // The file holds API keys: owner read/write only.
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmp, SETTINGS_FILE);
 }
 

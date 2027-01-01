@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { runCommand } from './proc.js';
+import { resolveTool } from './settings.js';
 import {
   listVoices,
   getVoicePreview,
@@ -28,11 +29,9 @@ export {
   resolveTtsConfig,
 };
 
-export const TTS_MODEL = process.env.BL_TTS_MODEL || 'qwen-audio-3.1-tts-flash';
-
 export async function probeAudioDuration(file) {
   const { stdout } = await runCommand(
-    process.env.FFPROBE_BIN || 'ffprobe',
+    resolveTool('ffprobeBin'),
     ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file],
     { timeoutMs: 30000 },
   );

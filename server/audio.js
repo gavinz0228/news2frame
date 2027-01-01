@@ -677,6 +677,7 @@ export async function mixBgmWithDucking({
   sfx = null,
   duration = null,
   bgmVolume = 0.18,
+  onSpawn,
 } = {}) {
   if (!videoIn) throw new Error('mixBgmWithDucking 需要 videoIn');
   const inputPath = path.resolve(String(videoIn));
@@ -779,7 +780,7 @@ export async function mixBgmWithDucking({
 
   const runOnce = async (useSidechain) => {
     await fs.rm(tmpOut, { force: true }).catch(() => {});
-    await runCommand(ffmpeg, buildArgs(useSidechain), { timeoutMs: 180000 });
+    await runCommand(ffmpeg, buildArgs(useSidechain), { timeoutMs: 180000, onSpawn });
     const stat = await fs.stat(tmpOut).catch(() => null);
     if (!stat || stat.size < 1000) throw new Error('ffmpeg 未生成有效的混音文件');
     await fs.rename(tmpOut, outputPath);

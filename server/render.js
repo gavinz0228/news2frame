@@ -35,6 +35,26 @@ const BGM_PRESETS = ['none', 'tech-pulse', 'calm-pad', 'minimal-beat'];
 
 const jobs = new Map();
 const activeControls = new Map();
+const renderQueue = [];
+let activeRenders = 0;
+const MAX_STORED_FAILED_JOBS = 100;
+
+// Each render drives a headless browser and ffmpeg, so jobs wait their turn.
+export function renderConcurrency(env = process.env) {
+  const value = Math.round(Number(getStoredSettings().outputs.concurrency || env.NEWS2FRAME_RENDER_CONCURRENCY || 1));
+  return Number.isFinite(value) ? Math.min(4, Math.max(1, value)) : 1;
+}
+
+function pumpRenderQueue() {
+  while (activeRenders < renderConcurrency() && renderQueue.length) {
+    const entry = renderQueue.shift();
+    activeRenders += 1;
+    entry.start().finally(() => {
+      activeRenders -= 1;
+      pumpRenderQueue();
+    });
+  }
+}
 
 function tx(language, zh, en) {
   return language === 'en' ? en : zh;
@@ -386,8 +406,24 @@ function restorePersistedJobs() {
         // ignore corrupted job file
       }
     }
+    pruneFailedJobs();
   } catch (err) {
     console.error('[jobs restore]', err.message);
+  }
+}
+
+// Failed, cancelled and interrupted runs have no deliverables for cleanup to
+// find, so cap how many of their records (and partial outputs) are kept.
+function pruneFailedJobs() {
+  const stale = [...jobs.values()]
+    .filter((job) => ['error', 'cancelled', 'interrupted'].includes(job.status))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(MAX_STORED_FAILED_JOBS);
+  for (const job of stale) {
+    if (!/^n[a-z0-9]+[a-f0-9]{6}$/.test(job.id)) continue;
+    jobs.delete(job.id);
+    fsSync.rmSync(path.join(JOBS_DIR, `${job.id}.json`), { force: true });
+    fsSync.rmSync(path.join(OUTPUT_DIR, job.id), { recursive: true, force: true });
   }
 }
 
@@ -451,30 +487,39 @@ export function createJob(body, options = {}) {
   jobs.set(id, job);
   log(job, tx(language, `任务已创建：${payload.news.title}`, `Task created: ${payload.news.title}`));
   persistJobSync(job);
-  runPipeline(job, payload, control)
-    .then(() => {
-      activeControls.delete(id);
-      persistJobSync(job);
-    })
-    .catch((err) => {
-      activeControls.delete(id);
-      const cancelled = err?.code === 'JOB_CANCELLED' || control.cancelled;
-      if (cancelled) {
-        job.status = 'cancelled';
-        job.step = 'cancelled';
-        job.error = tx(language, '任务已取消', 'Job cancelled');
-        job.detail = job.error;
-      } else {
-        job.status = 'error';
-        job.step = 'error';
-        job.error = err?.message || tx(language, '未知错误', 'Unknown error');
-        job.detail = job.error;
-      }
-      job.finishedAt = nowIso();
-      log(job, cancelled ? job.error : tx(language, `生成失败：${job.error}`, `Generation failed: ${job.error}`));
-      persistJobSync(job);
-    });
+  const start = () =>
+    runPipeline(job, payload, control)
+      .then(() => {
+        activeControls.delete(id);
+        persistJobSync(job);
+      })
+      .catch((err) => finishFailedJob(job, control, err));
+  renderQueue.push({ id, start });
+  pumpRenderQueue();
+  if (renderQueue.some((entry) => entry.id === id)) {
+    job.step = 'queued';
+    job.detail = tx(language, '排队中，等待前面的任务完成', 'Queued — waiting for earlier renders to finish');
+    log(job, job.detail);
+  }
   return job;
+}
+
+function finishFailedJob(job, control, err) {
+  const { language } = job;
+  activeControls.delete(job.id);
+  const cancelled = err?.code === 'JOB_CANCELLED' || control?.cancelled;
+  if (cancelled) {
+    job.status = 'cancelled';
+    job.step = 'cancelled';
+    job.error = tx(language, '任务已取消', 'Job cancelled');
+  } else {
+    job.status = 'error';
+    job.step = 'error';
+    job.error = err?.message || tx(language, '未知错误', 'Unknown error');
+  }
+  job.detail = job.error;
+  job.finishedAt = nowIso();
+  log(job, cancelled ? job.error : tx(language, `生成失败：${job.error}`, `Generation failed: ${job.error}`));
 }
 
 export function cancelJob(id) {
@@ -483,7 +528,13 @@ export function cancelJob(id) {
   if (job.status !== 'running') return job;
   job.cancelRequested = true;
   log(job, tx(job.language, '已请求取消任务', 'Cancellation requested'));
-  activeControls.get(id)?.cancel();
+  const control = activeControls.get(id);
+  control?.cancel();
+  const queued = renderQueue.findIndex((entry) => entry.id === id);
+  if (queued >= 0) {
+    renderQueue.splice(queued, 1);
+    finishFailedJob(job, control, cancelError());
+  }
   persistJobSync(job);
   return job;
 }
@@ -533,16 +584,24 @@ async function runChecked(bin, args, control, options = {}) {
   }
 }
 
+// Stops handing out work after the first failure and waits for in-flight items,
+// so nothing keeps writing to a job that has already finished.
 async function pool(items, concurrency, worker) {
   let next = 0;
+  let failure = null;
   const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) {
+    while (!failure && next < items.length) {
       const current = next;
       next += 1;
-      await worker(items[current], current);
+      try {
+        await worker(items[current], current);
+      } catch (err) {
+        failure ||= err;
+      }
     }
   });
   await Promise.all(runners);
+  if (failure) throw failure;
 }
 
 function findVoiceMeta(voicesInfo, voice) {
@@ -772,7 +831,12 @@ async function runPipeline(job, payload, control) {
         bgmFile,
         duration: total,
         bgmVolume: audio.bgmVolume,
+        onSpawn: (child) => {
+          control.child = child;
+          if (control.cancelled) child.kill('SIGKILL');
+        },
       });
+      control.child = null;
       bgmMixed = true;
       log(
         job,
@@ -783,6 +847,8 @@ async function runPipeline(job, payload, control) {
         ),
       );
     } catch (err) {
+      control.child = null;
+      checkCancelled(control);
       log(job, tx(language, `背景音乐混音失败（保留原声）：${err.message}`, `BGM mix failed (keeping voice audio only): ${err.message}`));
     }
   }
@@ -1208,13 +1274,16 @@ export async function exportJobBundle(id) {
       // optional
     }
   }
+  // Build under a temporary name so a concurrent export or download never sees a partial zip.
   const zipPath = path.join(jobDir, 'bundle.zip');
-  await fs.rm(zipPath, { force: true }).catch(() => {});
+  const tmpZip = path.join(jobDir, `.bundle-${randomBytes(4).toString('hex')}.zip`);
   try {
-    await runCommand('zip', ['-j', '-q', zipPath, ...available.map((file) => path.join(jobDir, file))], {
+    await runCommand('zip', ['-j', '-q', tmpZip, ...available.map((file) => path.join(jobDir, file))], {
       timeoutMs: 60000,
     });
+    await fs.rename(tmpZip, zipPath);
   } catch (err) {
+    await fs.rm(tmpZip, { force: true }).catch(() => {});
     throw Object.assign(
       new Error(`Could not create zip bundle (is the "zip" command installed?): ${err.message}`),
       { status: 500 },

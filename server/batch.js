@@ -151,11 +151,13 @@ function wait(ms) {
 }
 
 async function waitForJob(jobId, control, timeoutMs = 15 * 60 * 1000) {
-  const started = Date.now();
+  let started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (control.cancelled) return { status: 'cancelled', error: 'Batch cancelled' };
     const job = getJob(jobId);
     if (!job) return { status: 'error', error: 'Render job disappeared' };
+    // Time spent waiting in the render queue does not count towards the timeout.
+    if (job.step === 'queued') started = Date.now();
     if (job.status === 'done') return { status: 'done', result: job.result, job };
     if (job.status === 'error') return { status: 'error', error: job.error || 'Render failed', job };
     if (job.status === 'cancelled') return { status: 'cancelled', error: job.error || 'Cancelled', job };
@@ -281,16 +283,6 @@ async function runBatch(batch, control) {
   } finally {
     activeBatchControls.delete(batch.id);
   }
-}
-
-function startBatch(batch, control) {
-  activeBatchControls.set(batch.id, control);
-  batches.set(batch.id, batch);
-  persistBatches();
-  runBatch(batch, control).catch((err) => {
-    console.error('[batch]', err);
-  });
-  return batch;
 }
 
 function makeBatchItems(newsItems) {

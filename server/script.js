@@ -828,6 +828,10 @@ Return only one valid JSON object in this exact shape: {"translations":["transla
   throw lastError || new Error('Subtitle translation failed');
 }
 
+function isPermanentLlmError(err) {
+  return /failed \((400|401|403|404)\)|API key|is required|not configured|is missing|Unsupported LLM/i.test(String(err?.message || ''));
+}
+
 export async function generateScript(input = {}) {
   const language = input.language === 'en' ? 'en' : 'zh';
   const newsInput = input.news;
@@ -931,11 +935,19 @@ export async function generateScript(input = {}) {
       const attemptMessages = feedback.length
         ? [...messages, { role: 'user', content: feedback.join('\n') }]
         : messages;
-      const content = await chat(attemptMessages, {
-        temperature: attempt === 0 ? 0.55 : 0.25,
-        maxTokens: language === 'en' ? 3900 : 4500,
-        search: false,
-      });
+      let content;
+      try {
+        content = await chat(attemptMessages, {
+          temperature: attempt === 0 ? 0.55 : 0.25,
+          maxTokens: language === 'en' ? 3900 : 4500,
+          search: false,
+        });
+      } catch (err) {
+        // A request failure is not a parsing problem, and retrying cannot fix bad credentials or config.
+        lastError = err;
+        if (isPermanentLlmError(err)) break;
+        continue;
+      }
       const raw = extractJsonObject(content);
       sawParseError = false;
       const script = normalizeScript(raw, {
